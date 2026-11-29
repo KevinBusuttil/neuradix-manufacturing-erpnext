@@ -1,16 +1,28 @@
 # Neuradix Manufacturing ERPNext
 
-Installable Frappe companion foundation for Neuradix Manufacturing.
-ERPNext remains authoritative for inventory, valuation and accounting.
+The ERP-side portion of the ERPNext connector for the independent Neuradix Manufacturing
+product, installed as a Frappe companion app. The connector's Rust client, translation and
+shared interface belong in Manufacturing. ERPNext remains authoritative for inventory,
+valuation and accounting in the stock pools assigned to this connector.
 
 **Status: EN-01 development.** Provides a least-privilege integration identity bound to
 Manufacturing sites and a read-only, scoped Work Order API (list, detail, deletion markers) with
 versioned JSON Schemas. Stock posting, production posting, maintenance synchronization and
 command outcome discovery are declared unavailable. No machine control is implemented.
 
+**Approved direction, 29 November 2026:** keep Manufacturing ERP-independent, complete the
+first ERPNext workflow, then add connectors driven by customer demand. Capabilities are
+declared per integration profile; one ERP owns each stock pool. The immediate engineering
+step is Manufacturing's **MF-02C** neutral connector/read boundary, preserving this app's
+`0.2.0-draft` wire contract. The next executable companion increment is EN-02 after the neutral
+intent contract is agreed. These are decisions and planned work: today's implementation is
+still ERPNext-only, with scoped reads. See the self-contained
+[approved connector direction](docs/implementation-plan.md#approved-connector-direction).
+
 ## Documentation
 
 - [Implementation plan and M0–M8 mapping](docs/implementation-plan.md)
+- [Approved connector direction and next increment](docs/implementation-plan.md#approved-connector-direction)
 - [API contract: identity, scope, Work Order reads and planned transactions](docs/api-contract.md)
 - [Integration identity runbook](docs/integration-identity.md)
 - [Installation and validation](docs/development.md)
