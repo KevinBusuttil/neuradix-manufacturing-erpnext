@@ -23,6 +23,15 @@ credentials at a customer.
    Manufacturing backend's secret store (MF-02). Never place them in Flutter, device configuration
    or source control.
 6. Call `capabilities` with the new credentials and check `principal.sites`.
+7. Recommended on ERPNext v16: set the user's **Restrict IP** to the Manufacturing backend's
+   egress addresses. v16 enforces it for API-key requests (v15 did not); behind a proxy Frappe
+   uses the first `X-Forwarded-For` hop.
+
+Scope comes only from the principal record. Do not give the integration user User Permission
+records: on v16, ERPNext's company-restriction permission hooks would then also filter Work
+Orders by linked masters. Field masking (v16 `mask` on Work Order fields) is not supported for
+the integration role; masked scope fields would make in-scope orders disappear. When System
+Settings' *Log API Requests* is enabled, each read is logged with its path and user.
 
 The principal can call only the four GET read methods. Every other route, including
 `/api/resource`, `frappe.client`, desk pages and private files, returns 403 for it.

@@ -5,8 +5,10 @@ hooks narrow that grant for users holding the role, so generic routes (``/api/re
 ``frappe.client``, report view, counts, link search and attachments) expose only submitted or
 cancelled Work Orders of the principal's enabled sites. Controller hooks can only deny.
 
-Frappe document sharing can still re-grant a shared document; the companion endpoints apply
-explicit site filters and never return a shared record outside the site scope.
+Frappe document sharing can still re-grant a shared document (on v16 on list and count reads
+too); the companion endpoints apply explicit site filters and never return a shared record
+outside the site scope. Frappe v16 checks child-row lists through the parent Work Order
+condition, so the child-row hook below is a defensive extra layer.
 """
 
 import frappe

@@ -78,12 +78,15 @@ keep it narrow:
    search, `/api/v2`, `cmd` dispatch, desk pages and private files are closed to principals.
 2. **Frappe permission hooks.** `permission_query_conditions` (Work Order and its Work Order Item
    and Work Order Operation child rows) and a deny-only `has_permission` hook confine the role to
-   the principal's sites on every in-process read path. The conditions are query-builder terms, so
+   the principal's sites on every in-process read path. On v16, Frappe checks child-row lists
+   (`parent_doctype` set) through the parent Work Order condition joined on `parent`, so the child
+   hooks are a defensive extra layer rather than the active one. The conditions are query-builder terms, so
    Frappe v16 binds company and warehouse names as parameters (a `%` in a name stays literal); the
    hook returns `True` for "no objection", because v16 treats any falsy result as a denial.
 3. **Explicit filters.** The methods below select with the site's Company, lifecycle and warehouse
    filters and re-check membership. Document sharing, which Frappe lets override a denying hook on
-   single-document checks, therefore cannot widen their results.
+   single-document checks and, on v16, on list and count reads too, therefore cannot widen their
+   results.
 
 ## Methods
 
@@ -101,6 +104,8 @@ Frappe returns the payload inside `message`. Query-string values are strings.
 | Condition | HTTP | `exc_type` |
 |---|---|---|
 | No credentials (Guest) | 403 | PermissionError |
+| Guest request carrying an expired or unknown `sid` session cookie (v16) | 401 | SessionExpired; the backend sends no cookies |
+| Valid token from an address outside the user's Restrict IP list (v16 enforces it for tokens) | 401 | AuthenticationError |
 | Invalid API key or secret, or disabled user | 401 | AuthenticationError |
 | Not a principal, extra role, disabled principal, or unauthorized/unknown/disabled site | 403 | PermissionError |
 | Principal calling any other route, or any method other than GET | 403 | PermissionError |
@@ -108,6 +113,16 @@ Frappe returns the payload inside `message`. Query-string values are strings.
 | Invalid `page_size`, cursor, timestamp or cursor+since combination | 417 | ValidationError |
 | Companion not installed or method missing on that ERP | 417 | ValidationError (Frappe's "failed to get method"); check `capabilities` first |
 | Stored ERP value outside the contract (for example a negative or over-wide quantity) | 500 | ContractDataError; the page fails instead of skipping the record |
+
+Error bodies are not part of the contract: on v16 a principal (a Website User) never receives
+tracebacks or exception text, only `exc_type`. Other v16 transport differences that leave the
+contract unchanged: responses are encoded with orjson, so non-ASCII text arrives as raw UTF-8
+instead of `\u` escapes (the parsed values are identical); every response carries
+`Cache-Control: no-store,no-cache,must-revalidate,max-age=0`, and 401/403 responses may carry an
+OAuth `WWW-Authenticate` header, which the consumer ignores. During `maintenance_mode` v16
+serves these reads from a read-only transaction by default, where v15 answered 503
+`SessionStopped`; set `allow_reads_during_maintenance: false` in the site configuration to keep
+the v15 behaviour.
 
 ## Work Order DTO rules
 

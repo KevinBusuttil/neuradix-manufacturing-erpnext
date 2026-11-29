@@ -61,6 +61,18 @@ authoritative and runs the same suite on the pinned CI stack.
 - Contract capture on v16: every response has the same fields, value formats and error statuses
   and `exc_type`s as the v15 capture; only `contract_version`, `target_erpnext_major`, timestamps
   and generated names differ. The examples were replaced with the v16 capture.
+- Manufacturing's live synchronization tests (`live_companion`, 2 tests) pass against this v16
+  site over real HTTP with token authentication. They need two fixture entry points added for v16:
+  `make_work_order_ref` (v16 Work Order documents cannot be serialized by `bench execute`) and
+  `delete_work_order` (Job Cards first).
+- A source review of v15 against v16 covered the HTTP/authentication and identity/permission
+  areas; the other planned review areas did not run (review capacity ran out), so the real-site
+  suite remains the evidence there. Its verified v16 differences (Restrict IP enforced for tokens,
+  `SessionExpired` for stale cookies, sharing on list reads, child rows checked through the parent,
+  reads during maintenance, orjson encoding, new headers, company-restriction hooks, field masking,
+  new `/api/v2` discovery and MCP routes) leave the consumer's contract unchanged; they are
+  documented in the [API contract](api-contract.md) and the
+  [runbook](integration-identity.md), and the principal route test now covers the new routes.
 - Fast checks on Python 3.14: ruff, schema generation check, 19 unit tests, wheel build. Ruff
   0.12.12 notes that Python 3.14 support is in preview; it still checks and passes.
 - Not executed: upgrading an existing v15 site with the companion to v16 (no such deployment
