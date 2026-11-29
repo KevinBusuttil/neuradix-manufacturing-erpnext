@@ -261,8 +261,8 @@ class TestChangesAndLifecycle(RealSiteTestCase):
             doc = frappe.get_doc("Work Order", order.name)
             doc.cancel()
             versions[order.name] = frappe.db.get_value("Work Order", order.name, "modified")
-            frappe.delete_doc("Work Order", order.name)
-        frappe.delete_doc("Work Order", draft.name)
+            fx.delete_work_order(order.name)
+        fx.delete_work_order(draft.name)
         with self.set_user(fx.USER_A1):
             page = v1.work_order_deletions(site=fx.SITE_A1, deleted_since=before)
         self.assert_contract(page, SCHEMA_WORK_ORDER_DELETION_PAGE)
@@ -285,13 +285,13 @@ class TestChangesAndLifecycle(RealSiteTestCase):
         reused = fx.make_work_order(fx.SITE_A1)
         reused.cancel()
         deleted_version = frappe.db.get_value("Work Order", reused.name, "modified")
-        frappe.delete_doc("Work Order", reused.name)
+        fx.delete_work_order(reused.name)
         replacement = fx.make_work_order(fx.SITE_A1)
         self.assertEqual(replacement.name, reused.name, "naming series reverted and reused")
 
         restored = fx.make_work_order(fx.SITE_A1)
         restored.cancel()
-        frappe.delete_doc("Work Order", restored.name)
+        fx.delete_work_order(restored.name)
         restore(
             frappe.db.get_value("Deleted Document", {"deleted_name": restored.name}), alert=False
         )
@@ -316,7 +316,7 @@ class TestChangesAndLifecycle(RealSiteTestCase):
         others = [fx.make_work_order(site) for site in (fx.SITE_B1, fx.SITE_A2, fx.SITE_B1)]
         for order in (a1, *others):
             frappe.get_doc("Work Order", order.name).cancel()
-            frappe.delete_doc("Work Order", order.name)
+            fx.delete_work_order(order.name)
         with self.set_user(fx.USER_A1):
             page = v1.work_order_deletions(site=fx.SITE_A1, deleted_since=before, page_size=1)
         self.assertEqual([item["name"] for item in page["items"]], [a1.name])

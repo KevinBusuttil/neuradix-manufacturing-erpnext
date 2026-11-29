@@ -1,22 +1,26 @@
 # Current status and compatibility
 
-Documentation updated: **29 November 2026**. Executable baseline remains `9176b62`, merged
-28 September 2026: EN-01 scoped identity and read-only Work Order API, **development** maturity.
-Not connector certification (EN-05) and not an M2 acceptance claim. This direction/status update
-does not add executable capabilities or report a new deployment test.
+Updated: **29 November 2026**. Merged executable baseline `9176b62` (28 September 2026): EN-01
+scoped identity and read-only Work Order API on ERPNext v15, **development** maturity. **In
+review on branch `claude/practical-keller-b51cc6`: EN-01 moved to ERPNext v16 only** (Kevin's
+explicit decision of 29 November 2026; see the
+[plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
+contract `0.3.0-draft`, evidence below. Not connector certification (EN-05) and not an M2
+acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
 this companion the ERP-side part of an independent Manufacturing product's ERPNext connector.
 The planned shared Rust interface lives in Manufacturing. The current implementation remains
-ERPNext-only. Next is Manufacturing's bounded **MF-02C** neutral connector/read boundary with
-this companion's `0.2.0-draft` wire contract preserved; EN-02 follows the agreed neutral intent
+ERPNext-only. Manufacturing's bounded **MF-02C** neutral connector/read boundary is in review
+together with this v16 move; EN-02 follows the agreed neutral intent
 contract and coordinates with MF-02 increment 6. No other real ERP connector is implemented
 or certified by this decision.
 
 | Area | Status |
 |---|---|
 | Installable Python/Frappe app metadata | Implemented |
-| Capability metadata endpoint | Implemented; contract 0.2.0-draft; Guest and non-principals denied |
+| Target ERP | Frappe/ERPNext v16 only (qualified pair v16.61.0 / v16.61.0, in review); v15 no longer supported |
+| Capability metadata endpoint | Implemented; contract 0.3.0-draft (in review; 0.2.0-draft merged); Guest and non-principals denied |
 | Scoped integration identity | Implemented: `Neuradix Integration Reader` role (Work Order read only), principal and Manufacturing Site records, server-side scope |
 | Work Order list/detail and deletion markers | Implemented read-only; submitted and cancelled orders; keyset pagination; exact decimals |
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
@@ -27,7 +31,42 @@ or certified by this decision.
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
 
-## EN-01 evidence
+## EN-01 on ERPNext v16 evidence (in review)
+
+Executed on 29 November 2026 in a cloud workspace on a local disposable bench: Frappe v16.61.0
+(`8b19f8c`), ERPNext v16.61.0 (`d770a3a`), Python 3.14.6, Node 24.22.3, MariaDB 10.11.14 (inside
+Frappe v16's supported 10.6–11.8 range; CI runs 11.8) and Redis 7.0. CI on the pull request is
+authoritative and runs the same suite on the pinned CI stack.
+
+- The unchanged v15 code failed on v16 in four ways, each fixed:
+  1. **Permission hook semantics.** v16 treats any falsy `has_permission` hook result as a
+     denial (v15 skipped `None`). The hook's `None` ("no objection") would have denied **every**
+     user Work Order read, ERPNext's own users included. It now returns `True`; it still cannot
+     grant, because role DocPerms are checked separately.
+  2. **Bound query parameters.** v16 applies permission-query conditions in its query-builder
+     engine and binds every query's values, so a raw SQL condition's `%` broke the `%`-in-name
+     case. The conditions are now query-builder terms with bound values.
+  3. **Test runner.** v16 runs `before_tests` only for `IntegrationTestCase` tests, and ERPNext v16
+     removed its `before_tests` hook. The suite's base class and bootstrap were adapted (see
+     [development](development.md)).
+  4. **Job Cards on cancel.** v16 keeps an order's Job Cards when it is cancelled, so the test
+     fixtures delete them before deleting the order.
+- Real-site suite: 65 tests pass on a freshly created site. Reverting fix 1 fails three
+  permission tests, including the ERPNext Manufacturing User keeping Work Order read; reverting
+  fix 2 fails the `%`-in-name test.
+- Lifecycle on a second fresh site: `install-app` adds the role's read-only Custom DocPerm (with
+  Work Order's copied standard rows) and enables the role; `bench migrate` succeeds and keeps it;
+  `uninstall-app` leaves no Work Order Custom DocPerm, disables the role and removes the app's
+  DocTypes.
+- Contract capture on v16: every response has the same fields, value formats and error statuses
+  and `exc_type`s as the v15 capture; only `contract_version`, `target_erpnext_major`, timestamps
+  and generated names differ. The examples were replaced with the v16 capture.
+- Fast checks on Python 3.14: ruff, schema generation check, 19 unit tests, wheel build. Ruff
+  0.12.12 notes that Python 3.14 support is in preview; it still checks and passes.
+- Not executed: upgrading an existing v15 site with the companion to v16 (no such deployment
+  exists; development only), MariaDB 11.8 locally (CI only), and any stock or posting behaviour.
+
+## EN-01 evidence (ERPNext v15, historical)
 
 Executed on 28 September 2026 on disposable sites of the pinned pair (Frappe v15.98.0, ERPNext
 v15.87.2, MariaDB 10.6, Redis 6, Python 3.11, Node 18):
@@ -72,18 +111,26 @@ review and acceptance remain open.
 
 ### Local environment deviations (not code changes)
 
-The cloud workspace that produced the evidence above blocks `codeload.github.com` and
+For the v16 evidence, GitHub was reachable over git, so Yarn fetched `air-datepicker` and
+`install-app` resolved `erpnext` from `sites/apps.txt` without workarounds.
+
+The cloud workspace that produced the v15 evidence above blocks `codeload.github.com` and
 `api.github.com`. Frappe's `air-datepicker` JS dependency was therefore built from the same Git
 commit into a yarn offline mirror, and `install-app` was run through a wrapper that answers Frappe's
 required-app GitHub lookup locally (`erpnext` → `frappe/erpnext`). CI performs the standard steps.
 
 ## Compatibility
 
-Qualified test target: Frappe v15.98.0 / ERPNext v15.87.2 only, with exact tags pinned in CI.
-All other combinations, including v16, require separate acceptance. The broad v15 package
-dependency range permits development installation; it is not a certification matrix.
+Qualified test target (in review): Frappe v16.61.0 / ERPNext v16.61.0 only, with exact tags
+pinned in CI (Python 3.14, Node 24, MariaDB 11.8, Redis 7). v15 is no longer supported: the
+package dependency ranges are `>=16.0.0,<17.0.0`, which permit development installation on other
+v16 releases without certifying them.
 
-Contract 0.2.0-draft replaces 0.1.0-draft: `maturity` is `development`, `read_work_orders` is
+Contract 0.3.0-draft replaces 0.2.0-draft: `target_erpnext_major` is 16 and the observed
+examples come from v16; shapes, value formats and error statuses are unchanged. Manufacturing's
+consumer requires the exact version, so both repositories change and deploy together.
+
+Contract 0.2.0-draft replaced 0.1.0-draft: `maturity` is `development`, `read_work_orders` is
 true, and `schema`, `read_contracts`, `limits`, `sync`, `principal` and `source` were added.
 The capability endpoint now also answers integration principals. Manufacturing consumes the
 contract from its vendored copy; update both repositories together.
@@ -98,6 +145,8 @@ contract from its vendored copy; update both repositories together.
 - The integration role's Custom DocPerm freezes Work Order's copied standard permissions on that
   site until reviewed (Frappe behaviour for any custom permission).
 - No audit log of reads is written; access is recorded only by Frappe's request logging.
+- On ERPNext v16 a cancelled Work Order keeps its Job Cards; deleting the order (which produces the
+  deletion marker) requires deleting them first.
 - Public File attachments are readable by anyone by Frappe design; attach nothing sensitive
   publicly to Work Orders.
 

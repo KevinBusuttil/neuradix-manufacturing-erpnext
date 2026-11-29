@@ -51,7 +51,7 @@ class TestHttpApi(RealSiteTestCase):
         deleted = fx.make_work_order(fx.SITE_A1)
         deleted.cancel()
         cls.deleted = deleted.name
-        frappe.delete_doc("Work Order", deleted.name)
+        fx.delete_work_order(deleted.name)
         frappe.db.commit()
         cls.keys = {
             user: fx.issue_api_keys(user)

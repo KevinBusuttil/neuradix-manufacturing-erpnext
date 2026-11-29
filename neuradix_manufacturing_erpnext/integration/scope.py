@@ -127,28 +127,35 @@ def list_filters(site):
     ]
 
 
-def sql_condition(sites):
-    """SQL predicate on `tabWork Order` for permission_query_conditions (fail closed)."""
+FAIL_CLOSED = "(1 = 0)"
+
+
+def query_condition(sites):
+    """Permission-query condition on `tabWork Order` for the given sites (fail closed).
+
+    Frappe v16 applies ``permission_query_conditions`` in its query-builder engine and binds
+    every query's values as parameters, so a raw SQL condition would have its ``%`` characters
+    read as placeholders. A query-builder term carries company and warehouse names as bound
+    values instead; only the constant :data:`FAIL_CLOSED` is returned as SQL.
+    """
+    from frappe.query_builder import Criterion
+    from frappe.query_builder.functions import IfNull
+
+    work_order = frappe.qb.DocType("Work Order")
     clauses = []
     for site in sorted(sites, key=lambda item: item.site_id):
         if not site.warehouses:
             continue
-        # DatabaseQuery runs this SQL without bind values, so '%' must not be doubled.
-        values = ", ".join(
-            frappe.db.escape(name, percent=False) for name in sorted(site.warehouses)
-        )
-        docstatus = ", ".join(str(value) for value in EXPOSED_DOCSTATUS)
+        warehouses = sorted(site.warehouses)
         clauses.append(
-            "(`tabWork Order`.`company` = {company}"
-            " and `tabWork Order`.`docstatus` in ({docstatus})"
-            " and `tabWork Order`.`fg_warehouse` in ({values})"
-            " and (ifnull(`tabWork Order`.`wip_warehouse`, '') = ''"
-            " or `tabWork Order`.`wip_warehouse` in ({values})))".format(
-                company=frappe.db.escape(site.company, percent=False),
-                docstatus=docstatus,
-                values=values,
+            (work_order.company == site.company)
+            & work_order.docstatus.isin(list(EXPOSED_DOCSTATUS))
+            & work_order.fg_warehouse.isin(warehouses)
+            & (
+                (IfNull(work_order.wip_warehouse, "") == "")
+                | work_order.wip_warehouse.isin(warehouses)
             )
         )
     if not clauses:
-        return "(1 = 0)"
-    return "(" + " or ".join(clauses) + ")"
+        return FAIL_CLOSED
+    return Criterion.any(clauses)

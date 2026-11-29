@@ -20,7 +20,7 @@
       "const": "neuradix.erpnext.work_order_page.v1"
     },
     "contract_version": {
-      "const": "0.2.0-draft"
+      "const": "0.3.0-draft"
     },
     "source": {
       "$ref": "#/$defs/source"

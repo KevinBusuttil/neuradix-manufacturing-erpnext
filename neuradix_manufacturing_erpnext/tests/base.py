@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from neuradix_manufacturing_erpnext.tests import fixtures
 
@@ -28,8 +28,12 @@ def contract_validator(schema_id):
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
-class RealSiteTestCase(FrappeTestCase):
-    """Commits shared synthetic fixtures once; rolls back each test's own changes."""
+class RealSiteTestCase(IntegrationTestCase):
+    """Commits shared synthetic fixtures once; rolls back each test's own changes.
+
+    Frappe v16 runs ``before_tests`` hooks only for integration tests, which it recognises by
+    ``IntegrationTestCase`` (the deprecated ``FrappeTestCase`` is recognised only as a direct base).
+    """
 
     @classmethod
     def setUpClass(cls):

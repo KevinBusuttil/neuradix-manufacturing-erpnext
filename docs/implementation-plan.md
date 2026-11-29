@@ -42,6 +42,22 @@ and its next implementation brief is
 [MF-02C continuation prompt](https://github.com/KevinBusuttil/neuradix-manufacturing/blob/main/docs/prompts/next-connector-task.md).
 Those files require private repository access; all companion obligations are stated here.
 
+### Override: ERPNext v16 is the only target (29 November 2026)
+
+Kevin's explicit instruction on 29 November 2026: "It is actually important that the connector
+supports version 16 not version 15." It replaces the earlier version decision (qualify the v15 pair
+first, qualify v16 separately later).
+
+- **Target.** This app targets Frappe/ERPNext v16 only. The qualified development pair is Frappe
+  v16.61.0 / ERPNext v16.61.0 (Python 3.14, Node 24, MariaDB 11.8, as Frappe v16's own CI). v15 is no
+  longer tested or installable: the dependency ranges are `>=16.0.0,<17.0.0`. There is no dual support.
+- **Contract.** The wire contract moves from `0.2.0-draft` to `0.3.0-draft`: `target_erpnext_major`
+  is 16 and the examples are observed on v16. Manufacturing's client requires the exact contract
+  version, so the old and new versions refuse each other rather than misread each other. Change,
+  test and merge both repositories together, this one first.
+- **Scope.** Qualification covers the EN-01 read contract. Stock, serial/batch and posting behaviour
+  must be proven on v16 by EN-02/EN-03. The rest of this direction and sequence is unchanged.
+
 ### Next sequence: MF-02C before companion writes
 
 - **MF-02C (Manufacturing):** introduce the bounded ERP-neutral connector/read interface and
@@ -50,7 +66,7 @@ Those files require private repository access; all companion obligations are sta
   scope, freshness, reconciliation and the real ERPNext checks. This is pending engineering
   work, not an implemented multi-ERP framework.
 - **Companion during MF-02C:** keep the existing EN-01 `0.2.0-draft` methods, schemas and
-  fixtures unchanged. No companion code change is expected. If implementation proves a
+  fixtures unchanged (superseded by the v16 override above: `0.3.0-draft` on v16). No companion code change is expected. If implementation proves a
   compatibility change necessary, document the evidence and coordinate its explicit contract
   version, manifest, migration and affected tests; do not silently alter the existing wire.
 - **EN-02 (next executable companion increment):** after MF-02C and agreement of the first
@@ -91,13 +107,14 @@ required subset. Physical integration must pass M3/M5; mock ERP or robot fixture
 
 ## EN-01 scoped read API (implemented, development maturity)
 
-1. Development pair: Frappe v15.98.0 / ERPNext v15.87.2; synthetic fixtures with two Companies and
+1. Development pair: Frappe v16.61.0 / ERPNext v16.61.0 (Frappe v15.98.0 / ERPNext v15.87.2 until
+   the 29 November 2026 v16 decision); synthetic fixtures with two Companies and
    three Manufacturing sites. A Manufacturing site maps to one Company and one warehouse subtree and
    is distinct from the Frappe site (ERP instance).
 2. Least-privilege `Neuradix Integration Reader` role (Work Order read only) plus a server-side
    principal record; scope is bound to the authenticated user, and permission hooks confine the role
    on Frappe's generic routes. Users who lack the role, extra roles and disabled records are refused.
-3. Versioned DTOs (contract 0.2.0-draft, JSON Schemas and observed examples), exact decimal strings,
+3. Versioned DTOs (contract 0.3.0-draft, JSON Schemas and observed examples), exact decimal strings,
    ERP-zone timestamps, opaque versions and keyset cursors; see [API contract](api-contract.md).
 4. Authorized list/detail and deletion markers; closed, stopped, cancelled and amended orders and BOM
    changes are covered. No stock or document mutation exists.
@@ -118,7 +135,7 @@ A repeated key with different content fails. A timeout means outcome unknown unt
 never infer that the ledger write failed. Record command/site/company/principal and document references.
 Do not manually commit half a command or swallow a failed submission. Qualify concurrent requests.
 
-Separate material request, draft issue and submitted consumption. Preserve chosen v15 serial/batch
+Separate material request, draft issue and submitted consumption. Preserve chosen v16 serial/batch
 handling, actual vs backflush policy, WIP, corrections and cancellation. Do not mutate historical
 ledger entries merely to populate Manufacturing.
 
@@ -129,5 +146,5 @@ inferred from a completed ERP schedule entry. Only one scheduler creates each ma
 ## Definition of done
 
 Each increment updates docs/status.md with executed evidence, fixtures, compatibility and known limits.
-Keep v16 disabled until separately qualified. No stock-posting or hardware claim follows from a
+Target ERPNext v16 only; qualify a later v16 release before relying on it. No stock-posting or hardware claim follows from a
 successful app installation. Align release tags with Manufacturing and the Robotics device profile.

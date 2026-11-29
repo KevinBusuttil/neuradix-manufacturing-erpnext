@@ -1,6 +1,6 @@
 # Companion API contract
 
-Contract version **0.2.0-draft** (EN-01). Draft contracts can change incompatibly before 1.0;
+Contract version **0.3.0-draft** (EN-01 on ERPNext v16). Draft contracts can change incompatibly before 1.0;
 consumers pin the exact `contract_version` and the per-payload `schema` identifier.
 
 ## Connector ownership and approved direction
@@ -11,12 +11,13 @@ companion wire contract**, not the universal Manufacturing connector contract. M
 owns the shared Rust interface, normalized business models and adapter; this app owns ERPNext
 authentication, scope, native document semantics and future transactional methods.
 
-Manufacturing's next bounded increment, **MF-02C**, introduces that neutral read boundary while
-preserving this `0.2.0-draft` wire contract. Frappe's `message` envelope, Work Order naming,
+Manufacturing's bounded increment **MF-02C** introduces that neutral read boundary; it needed no
+companion change. Kevin's [v16 decision](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)
+did: this contract now targets ERPNext v16 (`0.3.0-draft`). Frappe's `message` envelope, Work Order naming,
 warehouse subtree mapping, timestamps, version comparisons and deletion rules below remain
 ERPNext adapter concerns. They must not become requirements imposed on future ERP connectors.
-No companion code change is expected for MF-02C. A demonstrated compatibility need must be
-documented and versioned explicitly with coordinated consumer tests and manifest updates.
+A demonstrated compatibility need must be documented and versioned explicitly with coordinated
+consumer tests and manifest updates, as `0.3.0-draft` is.
 
 The first complete workflow uses ERPNext; later real connectors follow customer needs and
 separate qualification. Optional operations are capability-declared, and unsupported operations
@@ -26,8 +27,8 @@ and coordinates with MF-02 increment 6; it is not introduced by this document.
 
 ## Published read contract
 
-Machine-readable JSON Schemas (Draft 2020-12) and responses observed on a real Frappe v15.98.0 /
-ERPNext v15.87.2 site are published with the app:
+Machine-readable JSON Schemas (Draft 2020-12) and responses observed on a real Frappe v16.61.0 /
+ERPNext v16.61.0 site are published with the app:
 
 | Payload | Schema | Observed example |
 |---|---|---|
@@ -77,7 +78,9 @@ keep it narrow:
    search, `/api/v2`, `cmd` dispatch, desk pages and private files are closed to principals.
 2. **Frappe permission hooks.** `permission_query_conditions` (Work Order and its Work Order Item
    and Work Order Operation child rows) and a deny-only `has_permission` hook confine the role to
-   the principal's sites on every in-process read path.
+   the principal's sites on every in-process read path. The conditions are query-builder terms, so
+   Frappe v16 binds company and warehouse names as parameters (a `%` in a name stays literal); the
+   hook returns `True` for "no objection", because v16 treats any falsy result as a denial.
 3. **Explicit filters.** The methods below select with the site's Company, lifecycle and warehouse
    filters and re-check membership. Document sharing, which Frappe lets override a denying hook on
    single-document checks, therefore cannot widen their results.
@@ -165,6 +168,12 @@ contract version while the contract is a draft. Manufacturing rejects unknown fi
 version mismatches until 1.0 so drift fails loudly in tests rather than in production. A breaking
 change publishes a new `.vN` schema alongside the old one where a migration window is needed.
 Release tags of both repositories are recorded in the compatibility matrix before pilots.
+
+`0.3.0-draft` (29 November 2026) replaces `0.2.0-draft` for the move to ERPNext v16:
+`target_erpnext_major` is `16`, the observed examples were captured on Frappe v16.61.0 / ERPNext
+v16.61.0, and every other field, value format and error status is unchanged (the v16 capture
+differs from the v15 one only in timestamps and generated names). A `0.2.0-draft` consumer refuses
+this contract and a `0.3.0-draft` consumer refuses the v15 companion.
 
 ## Not implemented
 

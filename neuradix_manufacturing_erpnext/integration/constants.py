@@ -1,6 +1,6 @@
 """Contract identifiers and fixed limits shared by the endpoints and dependency-free tests."""
 
-CONTRACT_VERSION = "0.2.0-draft"
+CONTRACT_VERSION = "0.3.0-draft"
 
 INTEGRATION_ROLE = "Neuradix Integration Reader"
 # Roles Frappe assigns implicitly to a Website User. A principal may hold these plus
