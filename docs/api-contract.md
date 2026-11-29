@@ -3,6 +3,29 @@
 Contract version **0.2.0-draft** (EN-01). Draft contracts can change incompatibly before 1.0;
 consumers pin the exact `contract_version` and the per-payload `schema` identifier.
 
+## Connector ownership and approved direction
+
+The [approved direction](implementation-plan.md#approved-connector-direction), dated
+29 November 2026, is binding unless Kevin explicitly overrides it. This is the **ERPNext
+companion wire contract**, not the universal Manufacturing connector contract. Manufacturing
+owns the shared Rust interface, normalized business models and adapter; this app owns ERPNext
+authentication, scope, native document semantics and future transactional methods.
+
+Manufacturing's next bounded increment, **MF-02C**, introduces that neutral read boundary while
+preserving this `0.2.0-draft` wire contract. Frappe's `message` envelope, Work Order naming,
+warehouse subtree mapping, timestamps, version comparisons and deletion rules below remain
+ERPNext adapter concerns. They must not become requirements imposed on future ERP connectors.
+No companion code change is expected for MF-02C. A demonstrated compatibility need must be
+documented and versioned explicitly with coordinated consumer tests and manifest updates.
+
+The first complete workflow uses ERPNext; later real connectors follow customer needs and
+separate qualification. Optional operations are capability-declared, and unsupported operations
+stay unavailable. Assign one ERP stock/accounting authority per stock pool. EN-02's future
+receipt/outcome contract follows agreement of Manufacturing's neutral intent/result semantics
+and coordinates with MF-02 increment 6; it is not introduced by this document.
+
+## Published read contract
+
 Machine-readable JSON Schemas (Draft 2020-12) and responses observed on a real Frappe v15.98.0 /
 ERPNext v15.87.2 site are published with the app:
 

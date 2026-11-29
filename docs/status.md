@@ -1,7 +1,17 @@
 # Current status and compatibility
 
-Updated: 28 September 2026. EN-01 scoped identity and read-only Work Order API, **development**
-maturity. Not connector certification (EN-05) and not an M2 acceptance claim.
+Documentation updated: **29 November 2026**. Executable baseline remains `9176b62`, merged
+28 September 2026: EN-01 scoped identity and read-only Work Order API, **development** maturity.
+Not connector certification (EN-05) and not an M2 acceptance claim. This direction/status update
+does not add executable capabilities or report a new deployment test.
+
+The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
+this companion the ERP-side part of an independent Manufacturing product's ERPNext connector.
+The planned shared Rust interface lives in Manufacturing. The current implementation remains
+ERPNext-only. Next is Manufacturing's bounded **MF-02C** neutral connector/read boundary with
+this companion's `0.2.0-draft` wire contract preserved; EN-02 follows the agreed neutral intent
+contract and coordinates with MF-02 increment 6. No other real ERP connector is implemented
+or certified by this decision.
 
 | Area | Status |
 |---|---|
@@ -10,6 +20,7 @@ maturity. Not connector certification (EN-05) and not an M2 acceptance claim.
 | Scoped integration identity | Implemented: `Neuradix Integration Reader` role (Work Order read only), principal and Manufacturing Site records, server-side scope |
 | Work Order list/detail and deletion markers | Implemented read-only; submitted and cancelled orders; keyset pagination; exact decimals |
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
+| Shared ERP-neutral connector/read boundary | Planned MF-02C in Manufacturing; not implemented by this documentation update |
 | Durable transactional command receipts | Planned EN-02 |
 | ERPNext stock/production posting | Planned EN-03; disabled (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
@@ -53,7 +64,11 @@ v15.87.2, MariaDB 10.6, Redis 6, Python 3.11, Node 18):
   Frappe cannot render its HTML 403 page, so those paths are tested by invoking the hook with real
   werkzeug requests rather than through the WSGI application.
 
-CI on the pull request is the authoritative record for the committed revision.
+The merged `main` revision `9176b62` passed
+[CI run 36463977846](https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/actions/runs/36463977846)
+on 28 September 2026: `package` and `frappe-site` jobs both succeeded. This recorded run is
+evidence for that executable baseline; no fresh test run is claimed here. Customer configuration
+review and acceptance remain open.
 
 ### Local environment deviations (not code changes)
 

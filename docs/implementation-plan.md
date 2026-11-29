@@ -4,10 +4,68 @@ Technical baseline aligned to Neuradix Manufacturing specification v0.3 and comm
 27 September 2026. This public document intentionally contains the technical work and acceptance
 criteria needed here; private customer information and commercial budgeting remain in Manufacturing.
 
+## Approved connector direction
+
+Approved by Kevin on **29 November 2026**. This section is the binding, self-contained direction
+for the public companion repository. It takes precedence over older wording that assumes an
+ERPNext-specific Manufacturing product or sends implementation directly to EN-02/03. Follow it
+unless Kevin explicitly overrides the affected decision. A general instruction to continue,
+fix or extend the project is not an override. Record an explicit change with its date, scope
+and reason here and in the affected cross-repository decision/contract documents.
+
+1. **Independent product and connector ownership.** Manufacturing owns factory workflows,
+   normalized business models, the shared Rust connector interface and ERP adapter clients.
+   This companion is the ERP-side portion of the ERPNext connector: it enforces ERPNext scope,
+   validations and, when implemented, transactional posting and outcome discovery. It is not
+   the Manufacturing product or a universal server required by every future ERP connector.
+2. **ERPNext first, later connectors driven by customers.** Complete and qualify the first
+   selected ERPNext workflow before building further real connectors. A later adapter uses
+   its ERP's supported APIs and, where needed, an ERP-side extension; it does not inherit
+   Frappe, ERPNext document types or ERPNext timestamp semantics as universal requirements.
+3. **Declared capabilities.** Keep the common contract small and tied to selected workflows.
+   The selected connector profile distinguishes supported, read-only and unsupported
+   operations; unsupported features remain unavailable. Do not claim universal feature parity
+   or silently emulate missing ERP transaction guarantees. A second test adapter demonstrates
+   a boundary, not ERP support.
+4. **One authority per stock pool.** Assign one ERP inventory/valuation/accounting authority
+   to each stock pool. Multiple connectors must not post one physical movement to competing
+   authoritative ledgers. Mapping and migration must preserve that ownership and reconciliation.
+   All ERP posting uses the owning ERP's validated transaction engine, never direct ledger SQL.
+5. **Physical execution boundary.** Manufacturing owns operational intent; Robotics Platform
+   owns qualified equipment execution. The companion never controls machinery. Physical
+   completion and confirmed ERP posting remain separate facts. Existing hardware and
+   commercial acceptance gates remain in force.
+
+The coordinated Manufacturing decision is
+[ADR-0006: ERP-independent connectors](https://github.com/KevinBusuttil/neuradix-manufacturing/blob/main/docs/decisions/ADR-0006-erp-independent-connectors.md)
+and its next implementation brief is
+[MF-02C continuation prompt](https://github.com/KevinBusuttil/neuradix-manufacturing/blob/main/docs/prompts/next-connector-task.md).
+Those files require private repository access; all companion obligations are stated here.
+
+### Next sequence: MF-02C before companion writes
+
+- **MF-02C (Manufacturing):** introduce the bounded ERP-neutral connector/read interface and
+  normalized models, adapt the existing ERPNext read flow and verify the boundary with a
+  deliberately different test adapter. Preserve exact quantities, external identity, site
+  scope, freshness, reconciliation and the real ERPNext checks. This is pending engineering
+  work, not an implemented multi-ERP framework.
+- **Companion during MF-02C:** keep the existing EN-01 `0.2.0-draft` methods, schemas and
+  fixtures unchanged. No companion code change is expected. If implementation proves a
+  compatibility change necessary, document the evidence and coordinate its explicit contract
+  version, manifest, migration and affected tests; do not silently alter the existing wire.
+- **EN-02 (next executable companion increment):** after MF-02C and agreement of the first
+  neutral business-intent/result contract, implement persistent command receipts, payload
+  conflict detection and outcome discovery. Coordinate it with Manufacturing's MF-02
+  increment 6 (elevated re-authentication and audited uncertain-delivery resolution).
+- **EN-03 / MF-04:** only after those guarantees, implement and prove the first selected
+  production posting flow, including duplicate delivery, lost-response recovery and reconciliation.
+  Subsequent ERP connectors follow demonstrated customer needs and separate qualification.
+
 ## Scope and ownership
 
-This app implements scoped, transactional ERPNext methods and outcome discovery. Rust invokes
-those methods; it does not write stock/accounting tables or reconstruct ERPNext submit/cancel rules.
+This app owns scoped ERPNext methods and future transactional methods and outcome discovery.
+Only EN-01 scoped reads are implemented today. Rust invokes the companion's methods; it does not
+write stock/accounting tables or reconstruct ERPNext submit/cancel rules.
 ERPNext controls its inventory ledger and Asset Maintenance schedule. Manufacturing controls factory
 workflow and equipment-release decisions. Robotics Platform controls qualified equipment execution.
 
@@ -15,7 +73,7 @@ workflow and equipment-release decisions. Robotics Platform controls qualified e
 |---|---|---|---|---|
 | EN-00 | Foundation | App package, metadata endpoint, tests, CI and documentation | None | Installable scaffold; all business capabilities false |
 | EN-01 | M0–M2 | Pin ERP configuration, integration role/user scope, company/site mapping and Work Order read API | MF-01/02 decisions | Cross-company denial, pagination, status/cancellation fixtures, no guest read |
-| EN-02 | M2–M3 | Persistent command receipt, key/payload conflict detection and outcome lookup | EN-01; agreed ERP-neutral commands | Commit/rollback tests; duplicate callers; lost-response discovery |
+| EN-02 | M2–M3 | Persistent command receipt, key/payload conflict detection and outcome lookup | EN-01; MF-02C; agreed ERP-neutral commands; coordination with MF-02 increment 6 | Commit/rollback tests; duplicate callers; lost-response discovery |
 | EN-03 | M3 | Staging, issue, consumption, output, scrap, return and reversal through ERPNext methods | EN-02; MF-04; selected manufacturing settings | Quantities reconcile; actual/backflush policy; serial/batch mapping; duplicate protection |
 | EN-04 | M4 | Quality holds, inspection mappings, maintenance occurrences, spares and verification mapping | MF-05; selected authority matrix | Alternate posting paths respect holds; zero vs missing; completion distinct from release |
 | EN-05 | M5 | Connector certification, reconciliation, upgrade/restore and permission review | EN-01–04; exact ERP versions/settings | Selected acceptance scenarios pass on real ERPNext site |
@@ -46,10 +104,12 @@ required subset. Physical integration must pass M3/M5; mock ERP or robot fixture
 5. Real Frappe site tests including HTTP token authentication; Manufacturing vendors the schemas and
    observed examples and decodes them in its Rust consumer tests.
 
-Remaining for EN-01 acceptance: review of the site mapping and DTO by Manufacturing (MF-01/02),
-named customer ERP configuration inventory (M0), and CI evidence on the merged revision. The
-next companion increment is EN-02 (durable command receipt and outcome discovery), which depends on
-agreed ERP-neutral commands from Manufacturing.
+Remaining for EN-01 acceptance: review of the site mapping and DTO by Manufacturing (MF-01/02)
+and named customer ERP configuration inventory (M0). The merged revision `9176b62` passed
+[CI run 36463977846](https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/actions/runs/36463977846)
+on 28 September 2026 (package and real Frappe-site jobs); this closes the earlier pending
+merged-CI evidence item, not customer acceptance. The next executable companion increment is
+EN-02, after the MF-02C boundary and agreed neutral command contract described above.
 
 ## Posting and maintenance rules for later increments
 
