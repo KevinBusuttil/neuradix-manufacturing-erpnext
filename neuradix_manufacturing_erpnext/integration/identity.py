@@ -3,8 +3,8 @@
 Scope comes only from server-side records bound to ``frappe.session.user``. Request parameters
 can select one of the principal's sites but can never add a site, Company or warehouse.
 
-Role checks deliberately avoid ``frappe.only_for``: in Frappe v15 it returns early for
-Administrator and whenever ``frappe.flags.in_test`` is set, so tests would not exercise it.
+Role checks deliberately avoid ``frappe.only_for``: in Frappe v16 it still returns early for
+Administrator, so it cannot express "only integration principals".
 """
 
 from dataclasses import dataclass, field

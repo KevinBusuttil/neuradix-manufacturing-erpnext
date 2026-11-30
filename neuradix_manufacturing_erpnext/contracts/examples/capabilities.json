@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.2.0-draft",
+  "contract_version": "0.3.0-draft",
   "limits": {
     "page_size_default": 50,
     "page_size_max": 200
@@ -45,5 +45,5 @@
     ],
     "recommended_overlap_seconds": 3900
   },
-  "target_erpnext_major": 15
+  "target_erpnext_major": 16
 }

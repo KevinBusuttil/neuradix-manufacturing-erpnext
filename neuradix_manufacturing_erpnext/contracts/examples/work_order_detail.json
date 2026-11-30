@@ -1,6 +1,6 @@
 {
-  "contract_version": "0.2.0-draft",
-  "generated_at": "2026-09-28T13:47:15.478867-04:00",
+  "contract_version": "0.3.0-draft",
+  "generated_at": "2026-11-29T15:54:41.268194-05:00",
   "schema": "neuradix.erpnext.work_order_detail.v1",
   "site": {
     "company": "NX Test Alpha Manufacturing Ltd",
@@ -23,8 +23,8 @@
     "has_batch_no": false,
     "has_serial_no": false,
     "lifecycle": "submitted",
-    "modified_at": "2026-09-28T13:47:11.374291-04:00",
-    "name": "MFG-WO-2026-00068",
+    "modified_at": "2026-11-29T15:54:40.469325-05:00",
+    "name": "MFG-WO-2026-00006",
     "operations": [
       {
         "actual_end_at": null,
@@ -46,8 +46,8 @@
         "workstation_type": null
       }
     ],
-    "planned_end_at": "2026-09-28T18:19:03.567229-04:00",
-    "planned_start_at": "2026-09-28T13:47:11.067229-04:00",
+    "planned_end_at": "2026-11-29T20:26:32.934359-05:00",
+    "planned_start_at": "2026-11-29T15:54:40.434359-05:00",
     "production_item": {
       "item_code": "NX-TEST-FG-01",
       "item_name": "NX Test Finished Blend"
@@ -88,7 +88,7 @@
     "stock_uom": "Kg",
     "transfer_material_against": "work_order",
     "use_multi_level_bom": true,
-    "version": "2026-09-28 13:47:11.374291",
+    "version": "2026-11-29 15:54:40.469325",
     "warehouses": {
       "fg": "Plant A1 FG - NXA",
       "scrap": null,

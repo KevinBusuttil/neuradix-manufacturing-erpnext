@@ -281,6 +281,27 @@ def make_work_order(site_id, qty="12.5", bom_index=1, submit=True, skip_transfer
     return wo
 
 
+def make_work_order_ref(site_id, qty="12.5", **extra):
+    """``bench execute`` entry point (Manufacturing's live tests): create an order, return its name.
+
+    ``bench execute`` serializes the return value after the site context is closed. On ERPNext v16
+    a Work Order document has computed child-table properties that query the database, so the
+    document itself can no longer be returned there.
+    """
+    return {"name": make_work_order(site_id, qty=qty, **extra).name}
+
+
+def delete_work_order(name):
+    """Delete a Work Order as an administrator must on ERPNext v16.
+
+    ERPNext v15 deleted an order's Job Cards when the order was cancelled; v16 only discards its
+    draft Job Cards and keeps them linked, which blocks deleting the order (``LinkExistsError``).
+    """
+    for job_card in frappe.get_all("Job Card", filters={"work_order": name}, pluck="name"):
+        frappe.delete_doc("Job Card", job_card)
+    frappe.delete_doc("Work Order", name)
+
+
 def stop(work_order_name):
     from erpnext.manufacturing.doctype.work_order.work_order import stop_unstop
 

@@ -18,7 +18,7 @@ def describe_capabilities(principal=None, instance="", erp_time_zone=""):
         "schema": SCHEMA_CAPABILITIES,
         "contract_version": CONTRACT_VERSION,
         "maturity": "development",
-        "target_erpnext_major": 15,
+        "target_erpnext_major": 16,
         "operations": {
             "read_work_orders": True,
             "post_stock": False,

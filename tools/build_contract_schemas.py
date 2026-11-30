@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-CONTRACT_VERSION = "0.2.0-draft"
+CONTRACT_VERSION = "0.3.0-draft"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "neuradix_manufacturing_erpnext" / "contracts"
 BASE_ID = "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/"
@@ -246,7 +246,7 @@ def capabilities():
         "schema": {"const": "neuradix.erpnext.capabilities.v1"},
         "contract_version": {"const": CONTRACT_VERSION},
         "maturity": {"enum": ["development"]},
-        "target_erpnext_major": {"const": 15},
+        "target_erpnext_major": {"const": 16},
         "operations": obj(
             {
                 "read_work_orders": {"const": True},

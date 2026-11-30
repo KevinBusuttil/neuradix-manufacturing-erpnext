@@ -22,7 +22,7 @@
       "const": "neuradix.erpnext.capabilities.v1"
     },
     "contract_version": {
-      "const": "0.2.0-draft"
+      "const": "0.3.0-draft"
     },
     "maturity": {
       "enum": [
@@ -30,7 +30,7 @@
       ]
     },
     "target_erpnext_major": {
-      "const": 15
+      "const": 16
     },
     "operations": {
       "type": "object",

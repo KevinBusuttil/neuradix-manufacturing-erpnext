@@ -9,12 +9,14 @@ valuation and accounting in the stock pools assigned to this connector.
 Manufacturing sites and a read-only, scoped Work Order API (list, detail, deletion markers) with
 versioned JSON Schemas. Stock posting, production posting, maintenance synchronization and
 command outcome discovery are declared unavailable. No machine control is implemented.
+**Targets Frappe/ERPNext v16 only** (Kevin's explicit decision, 29 November 2026): qualified on
+Frappe v16.61.0 / ERPNext v16.61.0 with wire contract `0.3.0-draft`; v15 is not supported.
 
 **Approved direction, 29 November 2026:** keep Manufacturing ERP-independent, complete the
 first ERPNext workflow, then add connectors driven by customer demand. Capabilities are
 declared per integration profile; one ERP owns each stock pool. The immediate engineering
-step is Manufacturing's **MF-02C** neutral connector/read boundary, preserving this app's
-`0.2.0-draft` wire contract. The next executable companion increment is EN-02 after the neutral
+step is Manufacturing's **MF-02C** neutral connector/read boundary; the v16 decision moved this
+app's wire contract to `0.3.0-draft`. The next executable companion increment is EN-02 after the neutral
 intent contract is agreed. These are decisions and planned work: today's implementation is
 still ERPNext-only, with scoped reads. See the self-contained
 [approved connector direction](docs/implementation-plan.md#approved-connector-direction).
@@ -36,7 +38,7 @@ The local documentation is self-contained for companion development.
 
 ## Install on a disposable development site
 
-Use an existing supported Frappe/ERPNext v15 Bench, with ERPNext installed first:
+Use a Frappe/ERPNext v16 Bench (Python 3.14, Node 24), with ERPNext installed first:
 
 ```bash
 bench get-app https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext.git
@@ -49,8 +51,9 @@ CI=1 bench --site dev.localhost run-tests --app neuradix_manufacturing_erpnext
 The tests create synthetic companies, users and Work Orders and commit shared fixtures, so run
 them only on a disposable site. See [development](docs/development.md).
 
-The initial qualification target is Frappe v15.98.0 / ERPNext v15.87.2. This is a test target,
-not a claim that every v15 installation or v16 is supported. See the current validation record.
+The qualification target is Frappe v16.61.0 / ERPNext v16.61.0. This is a test target, not a
+claim that every v16 installation is supported; v15 is no longer supported or tested. See the
+current validation record.
 
 Integration principals call authenticated GET methods under
 `/api/method/neuradix_manufacturing_erpnext.api.v1.` (`capabilities`, `work_orders`, `work_order`,

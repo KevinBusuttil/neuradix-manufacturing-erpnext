@@ -51,7 +51,7 @@ class TestHttpApi(RealSiteTestCase):
         deleted = fx.make_work_order(fx.SITE_A1)
         deleted.cancel()
         cls.deleted = deleted.name
-        frappe.delete_doc("Work Order", deleted.name)
+        fx.delete_work_order(deleted.name)
         frappe.db.commit()
         cls.keys = {
             user: fx.issue_api_keys(user)
@@ -238,6 +238,13 @@ class TestHttpApi(RealSiteTestCase):
                 "/api/v2/method/neuradix_manufacturing_erpnext.api.v1.work_orders",
                 {"site": fx.SITE_A1},
             ),
+            # Frappe v16 routes: method discovery (docstrings and parameters) and the MCP server.
+            "v2 discovery": ("/api/v2/discovery", {}),
+            "v2 method discovery": (
+                "/api/v2/discovery/method/neuradix_manufacturing_erpnext.api.v1.work_orders",
+                {},
+            ),
+            "v2 mcp": ("/api/v2/mcp", {}),
             "cmd smuggling": (
                 API + "work_orders",
                 {"site": fx.SITE_A1, "cmd": "frappe.client.get_list"},

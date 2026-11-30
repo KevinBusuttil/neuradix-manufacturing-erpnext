@@ -19,8 +19,11 @@ decision/plan documents and coordinate any shared-contract change with Manufactu
 - There is one ERP stock/accounting authority for each stock pool. Multiple connectors must
   not post the same physical movement to competing authoritative ledgers.
 - Manufacturing's bounded **MF-02C** connector/read-boundary increment comes before EN-02/03.
-  Preserve companion wire contract `0.2.0-draft` during MF-02C; change companion code only for
-  a demonstrated compatibility need, with explicit versioning and coordinated tests.
+  Change companion code only for a demonstrated compatibility need, with explicit versioning and
+  coordinated tests.
+- **Target ERPNext v16 only** (Kevin's explicit override, 29 November 2026; see the
+  [plan](docs/implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)):
+  Frappe v16.61.0 / ERPNext v16.61.0, wire contract `0.3.0-draft`. Do not reintroduce v15.
 - EN-02 remains this repository's next executable increment after the neutral business-intent
   contract is agreed; coordinate outcome handling with MF-02 increment 6. A documentation
   decision or test adapter does not implement or certify another ERP connector.

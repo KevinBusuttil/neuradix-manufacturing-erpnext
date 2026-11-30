@@ -1,4 +1,4 @@
-"""Run inside a disposable ERPNext v15 Bench site: capability metadata and its access rules."""
+"""Run inside a disposable ERPNext v16 Bench site: capability metadata and its access rules."""
 
 import frappe
 
