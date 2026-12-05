@@ -392,8 +392,9 @@ def capabilities():
                 "hash": {"const": "sha256-canonical-v1"},
                 "command_types": {
                     "type": "array",
-                    "description": "Executable command types sorted by command_type; empty in "
-                    "production until EN-03.",
+                    "description": "Executable (command_type, payload_schema) pairs, each "
+                    "once, sorted by command_type then payload_schema; empty in production "
+                    "until EN-03.",
                     "items": obj(
                         {
                             "command_type": {"$ref": "#/$defs/command_type"},

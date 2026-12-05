@@ -94,7 +94,10 @@ class SyntheticEffect:
         marker = payload["marker"]
         if not isinstance(marker, str) or not 1 <= len(marker) <= 64:
             raise InvalidCommand()
-        if payload["behaviour"] not in BEHAVIOURS:
+        behaviour = payload["behaviour"]
+        # Checked as a string first: a list or object is unhashable, and an uncaught TypeError
+        # would answer 500, which a caller must treat as an unknown outcome.
+        if not isinstance(behaviour, str) or behaviour not in BEHAVIOURS:
             raise InvalidCommand()
         if not isinstance(payload.get("hold", False), bool):
             raise InvalidCommand()

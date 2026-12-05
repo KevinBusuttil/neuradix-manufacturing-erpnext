@@ -5,11 +5,16 @@ operation is the synthetic, test-only ``neuradix.test.synthetic_effect``, regist
 the site configuration sets both ``allow_tests`` and ``neuradix_enable_synthetic_commands``.
 
 An operation is an object with ``command_type``, ``payload_schema``, ``validate_payload(payload)``
-(raise ``InvalidCommand``) and ``apply(context)``. ``apply`` runs inside the request's transaction
-under a savepoint, as the integration user, and returns ``(result, native_refs)``. It signals a
-durable rejection by raising ``CommandRejected(code)`` *before* doing anything that a database
-rollback cannot undo (files, Redis, external calls, immediately enqueued jobs): rolling back to
-the savepoint removes its database work and the after-commit work it queued, nothing else.
+and ``apply(context)``. ``validate_payload`` refuses every JSON value it does not accept with
+``InvalidCommand`` (check types before using a value: any other exception answers 500, which a
+caller must treat as an unknown outcome). ``apply`` runs inside the request's transaction under a
+savepoint, as the integration user, and returns ``(result, native_refs)``. It never commits, rolls
+back or runs DDL (an implicit commit would persist the claim without the effect's outcome). It
+signals a durable rejection by raising ``CommandRejected(code)`` *before* doing anything that a
+database rollback cannot undo (files, Redis, external calls, immediately enqueued jobs): rolling
+back to the savepoint removes its database work and drops the commit callbacks it queued without
+running them (it does not run rollback watchers or trim Frappe's webhook queue; the first EN-03
+operation must account for both).
 """
 
 from dataclasses import dataclass
@@ -59,7 +64,7 @@ def resolve(command_type, payload_schema):
 
 
 def command_types():
-    """The capability listing: ``[{command_type, payload_schema}]`` sorted by command type."""
+    """The capability listing: ``[{command_type, payload_schema}]`` sorted by the pair."""
     return [
         {"command_type": command_type, "payload_schema": payload_schema}
         for command_type, payload_schema in sorted(available_operations())

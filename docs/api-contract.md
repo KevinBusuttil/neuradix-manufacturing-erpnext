@@ -433,7 +433,7 @@ Operator role. A new `commands` object:
 | `request_schema`, `result_schema`, `outcome_schema`, `fence_schema` | `neuradix.erpnext.command_request.v1`, `…command_result.v1`, `…command_outcome.v1`, `…fence_result.v1` |
 | `key_scope` | `erp_instance` |
 | `hash` | `sha256-canonical-v1` |
-| `command_types` | `[{command_type, payload_schema}]` sorted by `command_type`; empty in production |
+| `command_types` | `[{command_type, payload_schema}]`, each pair once, sorted by `command_type` then `payload_schema`; empty in production |
 
 ### Retention
 

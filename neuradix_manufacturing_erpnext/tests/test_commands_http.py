@@ -664,6 +664,24 @@ class TestCommandHttp(RealSiteTestCase):
                 answer = self.submit(body)
                 self.assertEqual(answer.status, 417, answer.body)
                 self.assertIn(answer.exc_type, ("InvalidCommand", "PayloadHashMismatch"))
+        # Correctly hashed, but refused by the synthetic operation's own payload rules.
+        payload_rules = {
+            "list behaviour": {"behaviour": []},
+            "object behaviour": {"behaviour": {}},
+            "listed behaviour": {"behaviour": ["commit"]},
+            "numeric behaviour": {"behaviour": 1},
+            "null behaviour": {"behaviour": None},
+            "unknown behaviour": {"behaviour": "explode"},
+            "listed marker": {"marker": ["m"]},
+            "empty marker": {"marker": ""},
+            "string hold": {"hold": "yes"},
+        }
+        for label, members in payload_rules.items():
+            with self.subTest(case=label):
+                body = rehash(
+                    dict(copy.deepcopy(command), payload=dict(command["payload"], **members))
+                )
+                self.assert_error(self.submit(body), 417, "InvalidCommand")
         self.assert_error(self.fence(key, 0), 417, "InvalidCommand")
         self.assert_error(self.fence(key, "1"), 417, "InvalidCommand")
         self.assert_error(self.outcome(key.upper()), 417, "InvalidCommand")
