@@ -1,42 +1,43 @@
 # Current status and compatibility
 
-Updated: **29 November 2026**. Merged executable baseline `9176b62` (28 September 2026): EN-01
-scoped identity and read-only Work Order API on ERPNext v15, **development** maturity. **In
-review on branch `claude/practical-keller-b51cc6`: EN-01 moved to ERPNext v16 only** (Kevin's
-explicit decision of 29 November 2026; see the
+Updated: **5 December 2026**. Merged executable baseline `550f250` (PR #4, 30 November 2026;
+post-merge CI run 46370202590 passed): EN-01 scoped identity and read-only Work Order API on
+**ERPNext v16 only** (Kevin's explicit decision of 29 November 2026; see the
 [plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
-contract `0.3.0-draft`, evidence below. Not connector certification (EN-05) and not an M2
+contract `0.3.0-draft`, **development** maturity, evidence below. Current task: EN-02 receipts and
+outcome discovery (selected 5 December 2026). Not connector certification (EN-05) and not an M2
 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
 this companion the ERP-side part of an independent Manufacturing product's ERPNext connector.
 The planned shared Rust interface lives in Manufacturing. The current implementation remains
-ERPNext-only. Manufacturing's bounded **MF-02C** neutral connector/read boundary is in review
-together with this v16 move; EN-02 follows the agreed neutral intent
-contract and coordinates with MF-02 increment 6. No other real ERP connector is implemented
+ERPNext-only. Manufacturing's bounded **MF-02C** neutral connector/read boundary merged together
+with this v16 move (Manufacturing PR #11). EN-02 is the current task, coordinated with
+Manufacturing's MF-02 increment 6; the production intent's business policies stay pending. No other real ERP connector is implemented
 or certified by this decision.
 
 | Area | Status |
 |---|---|
 | Installable Python/Frappe app metadata | Implemented |
-| Target ERP | Frappe/ERPNext v16 only (qualified pair v16.61.0 / v16.61.0, in review); v15 no longer supported |
-| Capability metadata endpoint | Implemented; contract 0.3.0-draft (in review; 0.2.0-draft merged); Guest and non-principals denied |
+| Target ERP | Frappe/ERPNext v16 only (qualified pair v16.61.0 / v16.61.0, merged in PR #4); v15 no longer supported |
+| Capability metadata endpoint | Implemented; contract 0.3.0-draft (merged in PR #4); Guest and non-principals denied |
 | Scoped integration identity | Implemented: `Neuradix Integration Reader` role (Work Order read only), principal and Manufacturing Site records, server-side scope |
 | Work Order list/detail and deletion markers | Implemented read-only; submitted and cancelled orders; keyset pagination; exact decimals |
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
-| Shared ERP-neutral connector/read boundary | Planned MF-02C in Manufacturing; not implemented by this documentation update |
-| Durable transactional command receipts | Planned EN-02 |
+| Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
+| Durable transactional command receipts | EN-02, current task |
 | ERPNext stock/production posting | Planned EN-03; disabled (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
 
-## EN-01 on ERPNext v16 evidence (in review)
+## EN-01 on ERPNext v16 evidence (merged in PR #4)
 
 Executed on 29 November 2026 in a cloud workspace on a local disposable bench: Frappe v16.61.0
 (`8b19f8c`), ERPNext v16.61.0 (`d770a3a`), Python 3.14.6, Node 24.22.3, MariaDB 10.11.14 (inside
-Frappe v16's supported 10.6–11.8 range; CI runs 11.8) and Redis 7.0. CI on the pull request is
-authoritative and runs the same suite on the pinned CI stack.
+Frappe v16's supported 10.6–11.8 range; CI runs 11.8) and Redis 7.0. The pull request's CI on its
+final head `e11a569` and the post-merge CI on `550f250` (run 46370202590) passed on the pinned CI
+stack; the record below is otherwise kept as written at review time.
 
 - The unchanged v15 code failed on v16 in four ways, each fixed:
   1. **Permission hook semantics.** v16 treats any falsy `has_permission` hook result as a
@@ -133,7 +134,7 @@ required-app GitHub lookup locally (`erpnext` → `frappe/erpnext`). CI performs
 
 ## Compatibility
 
-Qualified test target (in review): Frappe v16.61.0 / ERPNext v16.61.0 only, with exact tags
+Qualified test target: Frappe v16.61.0 / ERPNext v16.61.0 only, with exact tags
 pinned in CI (Python 3.14, Node 24, MariaDB 11.8, Redis 7). v15 is no longer supported: the
 package dependency ranges are `>=16.0.0,<17.0.0`, which permit development installation on other
 v16 releases without certifying them.

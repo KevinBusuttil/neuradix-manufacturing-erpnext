@@ -15,9 +15,9 @@ Frappe v16.61.0 / ERPNext v16.61.0 with wire contract `0.3.0-draft`; v15 is not 
 **Approved direction, 29 November 2026:** keep Manufacturing ERP-independent, complete the
 first ERPNext workflow, then add connectors driven by customer demand. Capabilities are
 declared per integration profile; one ERP owns each stock pool. The immediate engineering
-step is Manufacturing's **MF-02C** neutral connector/read boundary; the v16 decision moved this
-app's wire contract to `0.3.0-draft`. The next executable companion increment is EN-02 after the neutral
-intent contract is agreed. These are decisions and planned work: today's implementation is
+step, Manufacturing's **MF-02C** neutral connector/read boundary, merged together with this app's
+v16 move (wire contract `0.3.0-draft`). The current companion increment is EN-02 (receipts and
+outcome discovery), whose business-intent policies stay pending. These are decisions and planned work: today's implementation is
 still ERPNext-only, with scoped reads. See the self-contained
 [approved connector direction](docs/implementation-plan.md#approved-connector-direction).
 
