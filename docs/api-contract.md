@@ -190,12 +190,182 @@ v16.61.0, and every other field, value format and error status is unchanged (the
 differs from the v15 one only in timestamps and generated names). A `0.2.0-draft` consumer refuses
 this contract and a `0.3.0-draft` consumer refuses the v15 companion.
 
+## Commands, receipts and outcome discovery (EN-02, contract 0.4.0-draft)
+
+EN-02 adds durable, scoped **command receipts** and authorized **outcome discovery**. It is
+infrastructure for recovering uncertain deliveries (Manufacturing MF-02 increment 6). It implements
+**no production or stock posting**: the only executable command type is a synthetic, test-only
+operation that proves the transaction boundary on disposable sites and is unavailable in
+production (see [synthetic operation](#synthetic-test-operation)). The business policies of
+Manufacturing's production-intent draft (partial and repeated output, actual consumption versus
+backflush, batches and serials, unit conversions, overproduction, posting dates, corrections,
+retention) stay **pending** and are not encoded here.
+
+Four facts stay distinct: physical completion (Manufacturing/Robotics), Manufacturing acceptance
+(its own intake receipt), the **ERP receipt** described here, and confirmed ERP posting (EN-03: a
+committed receipt of a posting operation). A committed synthetic receipt is evidence of the
+transaction boundary only.
+
+### Roles and routes
+
+- `Neuradix Integration Operator` (new) grants no DocType permission. A principal holds
+  `Neuradix Integration Reader` and optionally this role; any other role still disqualifies it, and
+  the Operator role alone does not make a user a principal. The Reader role is unchanged.
+- The route allowlist additionally lets a principal holding the Operator role call `POST`
+  `submit_command`, `POST` `fence_command` and `GET` `command_outcome`. A Reader-only principal gets
+  403 there, from the route hook and again inside each method. Every other route stays closed.
+
+| Method | HTTP | Parameters | Returns (`message`) |
+|---|---|---|---|
+| `submit_command` | POST, JSON body | `command` (object below) | `neuradix.erpnext.command_result.v1` |
+| `command_outcome` | GET | `site`, `key` | `neuradix.erpnext.command_outcome.v1` |
+| `fence_command` | POST, JSON body | `site`, `key`, `through_generation` | `neuradix.erpnext.fence_result.v1` |
+
+### Command key and scope
+
+- **Key**: a lowercase hyphenated UUID, not nil. Manufacturing sends its outbox `message_id`, so the
+  key is its delivery identity end to end; the originating Manufacturing command travels in
+  `origin`.
+- **Uniqueness**: one receipt per key per **ERP instance** (Frappe site), enforced by the receipt
+  DocType's primary key (`name` = key), not by an in-memory check.
+- **Ownership**: a receipt belongs to the Manufacturing site, and therefore the Company, it was first
+  recorded for. It also records the ERP instance and the principal user that first recorded it.
+- **Visibility**: a receipt is returned to a caller who, at the time of the call, is an enabled
+  principal holding the Operator role and authorized for the receipt's (enabled) site. It is not
+  limited to the original principal, so a rotated integration user can still discover outcomes.
+- A key whose receipt belongs to another site answers lookups with `not_found` and submissions or
+  fences with 409 `CommandKeyConflict`, without further detail.
+
+### Command request
+
+`command` members (all required; unknown members are refused):
+
+| Member | Rule |
+|---|---|
+| `schema` | `neuradix.erpnext.command_request.v1` |
+| `contract_version` | `0.4.0-draft` |
+| `key` | Command key (above) |
+| `generation` | Integer 1 to 2^53−1: Manufacturing's delivery lease generation, the fencing token |
+| `site` | Manufacturing site ID |
+| `command_type` | `^[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39}){1,4}$`; must be available on this ERP instance |
+| `payload_schema` | Same pattern followed by `.v` and a version 1–9999 |
+| `payload` | JSON object in the canonical subset below; at most 16 KiB canonical |
+| `origin` | `command_id`, `receipt_id`, `correlation_id`, `submitted_by`: UUIDs of the Manufacturing command, its intake receipt, correlation and submitting user. Stored and returned unchanged |
+| `payload_hash` | `sha256:` and 64 lowercase hex digits (below) |
+
+**Canonical hash.** `payload_hash` is the SHA-256 of the UTF-8 canonical JSON of the object with
+exactly the members `command_type`, `origin`, `payload`, `payload_schema` and `site` (not `key`,
+`generation`, `schema`, `contract_version` or `payload_hash`). Canonical JSON is Manufacturing's
+canonical form v1, a subset of RFC 8785: object members sorted by key in UTF-16 code-unit order
+(keys are ASCII, so this equals code-point order), no whitespace; strings escape `"` and `\`, use
+`\b \t \n \f \r` for those controls and `\u00xx` (lowercase hex) for other controls below U+0020,
+everything else raw UTF-8 without normalization; numbers are integers within 2^53−1 in minimal
+form (quantities are decimal strings); fractions, exponents and other numbers are refused. The
+server recomputes the hash and refuses a mismatch; it never trusts the client's value. Vectors:
+[`contracts/examples/command_hash_vectors.json`](../neuradix_manufacturing_erpnext/contracts/examples/command_hash_vectors.json).
+The same key with the same hash is the same command; with another hash it is a conflict.
+
+### Submission semantics
+
+`submit_command` runs in the request's single database transaction:
+
+1. Validate the envelope, recompute the hash, resolve the principal (Operator role, authorized
+   site) and the command type. A failure here records nothing.
+2. Claim the key by inserting the receipt. A concurrent request for the same key waits for the
+   first transaction to commit or roll back (up to the key wait limit, 5 s; then 503
+   `CommandKeyBusy`, nothing recorded) and then sees its outcome.
+3. If a receipt exists:
+   - committed or rejected with the **same** hash: return it with `replayed: true`; the effect is
+     not repeated;
+   - committed or rejected with **another** hash: 409 `CommandKeyConflict`;
+   - fenced through a generation **at or above** the request's: return outcome `fenced`; nothing is
+     applied or recorded;
+   - fenced through a **lower** generation: apply the command on that receipt (step 4).
+4. Apply: under a savepoint the operation runs. An operation signals a **durable rejection** by
+   raising `CommandRejected` with a stable code; the savepoint is rolled back (no partial work
+   remains) and the receipt is recorded as `rejected` with that code. Any other failure rolls back
+   the whole request, receipt included, and answers an error; the same request can be sent again.
+5. Frappe commits the receipt and the effect together when the method returns. If the commit fails,
+   neither persists. If the response is lost after the commit, sending the same request again or
+   looking it up returns the committed receipt.
+
+### Lookup and fencing
+
+`command_outcome` is a plain consistent read: it never waits for or blocks another transaction.
+`status` is `committed`, `rejected`, `fenced` or `not_found`. **`not_found` proves only** that, at
+that read's snapshot, no receipt or fence for the key was visible in the caller's authorized
+scope. It does **not** prove that an in-flight or later request with that key cannot still commit,
+or that the key is unused at another site.
+
+`fence_command` is how Manufacturing obtains authoritative evidence that a key will not apply. It
+serializes with submissions on the key (wait limit 2 s):
+
+- a committed or rejected receipt is returned unchanged (the outcome is final);
+- otherwise the receipt records `fenced_through = max(existing, through_generation)` and the answer
+  is `fenced`. From the commit of that answer, **no request with this key and a generation at or
+  below `fenced_through` will ever apply on this ERP instance**; a request with a higher generation
+  can (Manufacturing's authorized retry under the same key);
+- `in_progress`: another transaction holds the key beyond the wait limit; nothing was recorded;
+  ask again.
+
+The companion executes commands synchronously and never reports a `pending` receipt; `in_progress`
+from a fence is the only "still running" signal.
+
+### Results
+
+`command_result.v1`, `command_outcome.v1` and `fence_result.v1` carry `schema`,
+`contract_version`, `generated_at`, `source` (as in reads), `site`, `key` and either `outcome`
+(result: `committed`, `rejected`, `fenced`; plus `replayed`) or `status` (lookup and fence), and a
+`receipt` (null only for `not_found` and `in_progress`):
+
+| Receipt member | Meaning |
+|---|---|
+| `key`, `site_id`, `status` | `status` is `committed`, `rejected` or `fenced` |
+| `command_type`, `payload_schema`, `payload_hash`, `origin` | As submitted; null on a fence that no request has applied |
+| `applied_generation` | Generation of the request that committed or was rejected; null for a fence |
+| `fenced_through` | Highest fenced generation, or null |
+| `recorded_at` | ERP time (with offset) of the receipt's last change |
+| `result` | Committed only: the operation's result object (at most 4 KiB) |
+| `rejection_code` | Rejected only: stable code |
+| `native_refs` | Committed only: `[{doctype, name}]` of documents the effect created or changed |
+
+| Error | HTTP | `exc_type` | Recorded? |
+|---|---|---|---|
+| Invalid credentials or disabled user | 401 | AuthenticationError | No |
+| Not a principal, no Operator role, unauthorized site | 403 | PermissionError | No |
+| Same key with another hash; key owned by another site | 409 | CommandKeyConflict | No |
+| Malformed envelope, version, unknown member, generation | 417 | InvalidCommand | No |
+| Recomputed hash differs | 417 | PayloadHashMismatch | No |
+| Command type not available on this instance | 417 | UnsupportedCommandType | No |
+| Key held by another transaction beyond the wait limit (submit) | 503 | CommandKeyBusy | No |
+| Any other failure | 500 | (Frappe type) | No; the transaction rolled back |
+
+### Synthetic test operation
+
+`neuradix.test.synthetic_effect` (payload schema `neuradix.test.synthetic_effect.v1`) exists only
+to prove the transaction boundary in disposable integration tests. It is available only when the
+site configuration sets both `allow_tests` and `neuradix_enable_synthetic_commands`; production
+sites set neither, so it answers `UnsupportedCommandType` and capabilities list no command types.
+Its payload `{"marker": text, "behaviour": ...}` selects committing a `ToDo` (the effect),
+a durable rejection, or a failure before the effect, after the effect, or at commit. It posts
+nothing to stock, production or accounts.
+
+### Capabilities (0.4.0-draft)
+
+`operations.discover_command_outcome` is `true` (lookup and fencing are implemented); posting
+operations stay `false`. A new `commands` object lists the command schemas, `key_scope`
+(`erp_instance`), the hash algorithm (`sha256-canonical-v1`) and the available `command_types`
+(empty in production). `principal.command_access` tells whether the caller holds the Operator role.
+
+### Retention
+
+Receipts are kept; no purge exists. A retention policy is a pending business decision.
+
 ## Not implemented
 
-No method creates, submits, cancels or posts any ERP document. Stock posting, production posting,
-maintenance synchronization and command outcome discovery remain `false` in capabilities and are
-EN-02 onward. The business command envelope (stable command ID, idempotency key, payload conflict
-detection, outcome lookup) is planned and not advertised as an endpoint.
+No method creates, submits, cancels or posts any stock, production or accounting document; the
+only command type is the synthetic test operation above. Stock posting, production posting and
+maintenance synchronization remain `false` in capabilities (EN-03 onward).
 
 No PLC or robot credentials, control methods or direct actuator calls belong in this app.
 Machine tasks always pass from Manufacturing through Neuradix Robotics Platform.
