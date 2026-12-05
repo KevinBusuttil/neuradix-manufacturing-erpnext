@@ -23,7 +23,8 @@ decision/plan documents and coordinate any shared-contract change with Manufactu
   coordinated Manufacturing tests.
 - **Target ERPNext v16 only** (Kevin's explicit override, 29 November 2026; see the
   [plan](docs/implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)):
-  Frappe v16.61.0 / ERPNext v16.61.0, wire contract `0.3.0-draft`. Do not reintroduce v15.
+  Frappe v16.61.0 / ERPNext v16.61.0, wire contract `0.3.0-draft` (merged; `0.4.0-draft` on the
+  EN-02 branch). Do not reintroduce v15.
 - EN-02 (receipts, conflict detection and outcome discovery) is the current increment, selected
   by Kevin on 5 December 2026 from the neutral intent draft with its business policies pending;
   coordinate outcome handling with MF-02 increment 6. No stock or production posting (EN-03). A documentation

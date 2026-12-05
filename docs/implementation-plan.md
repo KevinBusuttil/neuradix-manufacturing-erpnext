@@ -81,7 +81,8 @@ first, qualify v16 separately later).
 ## Scope and ownership
 
 This app owns scoped ERPNext methods and future transactional methods and outcome discovery.
-Only EN-01 scoped reads are implemented today. Rust invokes the companion's methods; it does not
+EN-01 scoped reads are merged; EN-02 command receipts and outcome discovery (with a synthetic,
+test-only command type) are implemented on the task branch, pending review and merge. Rust invokes the companion's methods; it does not
 write stock/accounting tables or reconstruct ERPNext submit/cancel rules.
 ERPNext controls its inventory ledger and Asset Maintenance schedule. Manufacturing controls factory
 workflow and equipment-release decisions. Robotics Platform controls qualified equipment execution.

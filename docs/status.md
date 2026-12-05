@@ -5,8 +5,9 @@ post-merge CI run 46370202590 passed): EN-01 scoped identity and read-only Work 
 **ERPNext v16 only** (Kevin's explicit decision of 29 November 2026; see the
 [plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
 contract `0.3.0-draft`, **development** maturity, evidence below. Current task: EN-02 receipts and
-outcome discovery (selected 5 December 2026). Not connector certification (EN-05) and not an M2
-acceptance claim.
+outcome discovery (selected 5 December 2026), **implemented on the task branch with wire contract
+`0.4.0-draft` and awaiting review, CI and merge** (evidence below). Not connector certification
+(EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
 this companion the ERP-side part of an independent Manufacturing product's ERPNext connector.
@@ -20,16 +21,82 @@ or certified by this decision.
 |---|---|
 | Installable Python/Frappe app metadata | Implemented |
 | Target ERP | Frappe/ERPNext v16 only (qualified pair v16.61.0 / v16.61.0, merged in PR #4); v15 no longer supported |
-| Capability metadata endpoint | Implemented; contract 0.3.0-draft (merged in PR #4); Guest and non-principals denied |
+| Capability metadata endpoint | Implemented; contract 0.3.0-draft (merged in PR #4); 0.4.0-draft on the EN-02 branch adds `commands`, `principal.command_access` and `discover_command_outcome: true`; Guest and non-principals denied |
 | Scoped integration identity | Implemented: `Neuradix Integration Reader` role (Work Order read only), principal and Manufacturing Site records, server-side scope |
 | Work Order list/detail and deletion markers | Implemented read-only; submitted and cancelled orders; keyset pagination; exact decimals |
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
-| Durable transactional command receipts | EN-02, current task |
+| Durable transactional command receipts | EN-02 implemented on the task branch (not merged): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
 | ERPNext stock/production posting | Planned EN-03; disabled (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
+
+## EN-02 evidence (task branch, 5 December 2026; not yet reviewed, merged or run in CI)
+
+Executed in a cloud workspace on the local disposable bench of the EN-01 v16 record: Frappe
+v16.61.0 (`8b19f8c`), ERPNext v16.61.0 (`d770a3a`), Python 3.14.6, MariaDB 10.11.14, Redis 7.0.15,
+site `test.localhost`.
+
+```bash
+bench --site test.localhost set-config neuradix_enable_synthetic_commands 1   # allow_tests already set
+bench --site test.localhost migrate
+CI=1 NEURADIX_CONTRACT_CAPTURE_DIR=<dir> bench --site test.localhost run-tests --app neuradix_manufacturing_erpnext
+```
+
+- Real-site suite: **107 tests, OK** (final run; also OK in the run before it). That is the 65 EN-01
+  tests (one expectation changed: `discover_command_outcome` is now true), 19 in-process EN-02 tests
+  (`test_commands.py`) and 23 HTTP EN-02 tests (`test_commands_http.py`). An earlier full run
+  passed 105 tests, before two session-restore tests were added.
+- Covered over real HTTP with API-key authentication, each request on its own connection: commit
+  and replay (no second effect; a later generation of the same delivery replays); same key with
+  another payload or origin (409, receipt unchanged); durable rejection (savepoint rolled back,
+  queued after-commit work discarded, replayed); faults before the effect, after the effect and at
+  commit (nothing persisted, lookup `not_found`, the same request then commits once); a failing
+  after-commit callback (answer still `committed`); lost response recovered by lookup and resend;
+  six concurrent duplicates (exactly one effect, the others replay or answer 503); a duplicate
+  waiting on a held key and replaying its outcome; a duplicate beyond the 5 s wait (503
+  `CommandKeyBusy`); a lookup racing a held key (`not_found` without waiting); a fence racing a
+  held key beyond 2 s (`in_progress`, nothing recorded), waiting for a committing holder
+  (`committed`) and for a failing holder (`fenced`, the late request then answers `fenced`); fence
+  then late request (`fenced`), a higher generation applying over the fence, a fence never
+  lowered, fencing a final receipt (unchanged); rejection over a fence; other site and Company
+  (409 / `not_found`, 403 for an unauthorized site); a rotated principal discovering, replaying
+  and fencing its predecessor's keys; Guest, Reader-only principal, Operator role alone, disabled
+  principal, principal with an extra role (403), disabled user and bad secret (401); invalid
+  envelopes, hash mismatch, invalid lookup/fence parameters (417); the synthetic type unavailable
+  without its configuration (417, no command types in capabilities); wrong HTTP methods and `cmd`
+  smuggling (403); Frappe's generic list/count/get/report and `/api/v2` routes to receipts (403
+  for both Reader-only and Operator principals). In process: receipt immutability, deletion and
+  rename refusal, System Manager read only, the configuration gate, discarding a rejected effect's
+  queued work, session isolation and lock-wait restore, route hook decisions (including desk
+  pages, which cannot render their HTML 403 over WSGI on this asset-less bench), install, migrate
+  and uninstall role handling.
+- Lifecycle on `test.localhost` (not on a second fresh site, see below): `uninstall-app` (with its
+  backup) dropped all four app tables, 42 test receipts included, disabled both roles and left no
+  Custom DocPerm for either role or for Work Order; `install-app` recreated both roles (desk access
+  off), one read-only Work Order row for the Reader role, none for the Operator role, and the
+  receipt DocType readable only by System Manager; two further `migrate` runs kept that state.
+  The two full runs above followed this reinstall.
+- Mutation checks, applied to the bench copy only: removing the rejection's savepoint rollback
+  (2 HTTP tests fail), not discarding the rejected effect's queued work (1), letting Frappe commit
+  at the end of the request instead of the method (the fail-at-commit and fail-after-commit tests
+  error: the callback exception escapes Frappe's handler and no answer is produced), a fence
+  off-by-one (3), skipping the hash comparison on replay (1) and resolving a Reader-only principal
+  for submission (caught in process; over HTTP the route hook still refuses it).
+- Contract capture: the committed examples (`command_result_*`, `command_outcome_*`,
+  `fence_result_*`, `capabilities*.json`, read examples and `errors.json`) were replaced by this
+  capture; a later capture had identical shapes.
+- Fast checks on Python 3.14: ruff check and format, schema generation check, 41 unit tests
+  (including the published hash vectors and Manufacturing's canonical-form vectors), wheel build
+  of 0.4.0.
+- **Not executed:** GitHub CI (the branch is not pushed; CI also sets
+  `neuradix_enable_synthetic_commands`); MariaDB 11.8 locally (the command methods run at READ
+  COMMITTED so that 11.8's `innodb_snapshot_isolation` does not refuse locking reads; this is
+  untested until CI); the lifecycle on a second, freshly created site (creating the database
+  administrator that `bench new-site` needs was not permitted in this workspace); Manufacturing's
+  consumer, vendored copy and live tests (separate repository); any stock, production or posting
+  behaviour (none exists).
 
 ## EN-01 on ERPNext v16 evidence (merged in PR #4)
 
@@ -139,6 +206,10 @@ pinned in CI (Python 3.14, Node 24, MariaDB 11.8, Redis 7). v15 is no longer sup
 package dependency ranges are `>=16.0.0,<17.0.0`, which permit development installation on other
 v16 releases without certifying them.
 
+Contract 0.4.0-draft (EN-02 branch) replaces 0.3.0-draft: command methods, the Operator role, four
+command schemas and the capability additions; read payloads change only in `contract_version`.
+Manufacturing must move to it in the same coordinated increment.
+
 Contract 0.3.0-draft replaces 0.2.0-draft: `target_erpnext_major` is 16 and the observed
 examples come from v16; shapes, value formats and error statuses are unchanged. Manufacturing's
 consumer requires the exact version, so both repositories change and deploy together.
@@ -162,5 +233,9 @@ contract from its vendored copy; update both repositories together.
   deletion marker) requires deleting them first.
 - Public File attachments are readable by anyone by Frappe design; attach nothing sensitive
   publicly to Work Orders.
+
+- Command receipts are never purged (retention is a pending business decision) and are dropped
+  with the app's tables on uninstall; keep the uninstall backup if they must survive.
+- Only the synthetic test command type exists; production sites list no command types.
 
 Commercial milestones remain open. Update this file after each implementation increment.
