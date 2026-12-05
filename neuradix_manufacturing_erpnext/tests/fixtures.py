@@ -12,6 +12,7 @@ from frappe.utils import add_to_date, flt, now_datetime
 
 from neuradix_manufacturing_erpnext.integration.constants import (
     INTEGRATION_ROLE,
+    OPERATOR_ROLE,
     PRINCIPAL_DOCTYPE,
     SITE_DOCTYPE,
 )
@@ -51,7 +52,33 @@ USER_NO_RECORD = "nx-int-norecord@example.test"  # role but no principal record
 USER_DISABLED = "nx-int-disabled@example.test"  # role and a disabled principal
 USER_PLAIN = "nx-plain@example.test"  # authenticated, no roles
 USER_MFG = "nx-mfg-user@example.test"  # ERPNext Manufacturing User, not an integration principal
-FIXTURE_USERS = (USER_A1, USER_MULTI, USER_NO_RECORD, USER_DISABLED, USER_PLAIN, USER_MFG)
+# Command (EN-02) principals hold the Reader and Operator roles.
+USER_OP_A1 = "nx-op-a1@example.test"  # operator for NXT-A1
+USER_OP_A1_ROTATED = "nx-op-a1-rotated@example.test"  # a second (rotated) operator for NXT-A1
+USER_OP_B1 = "nx-op-b1@example.test"  # operator for NXT-B1 (other Company)
+USER_OP_ONLY = "nx-op-only@example.test"  # Operator role without Reader: not a principal
+USER_OP_DISABLED = "nx-op-disabled@example.test"  # operator whose principal record is disabled
+USER_OP_DISABLED_USER = "nx-op-disabled-user@example.test"  # operator whose User is disabled
+USER_OP_EXTRA = "nx-op-extra@example.test"  # operator principal that later gained Stock User
+OPERATOR_ROLES = [INTEGRATION_ROLE, OPERATOR_ROLE]
+OPERATOR_USERS = (
+    USER_OP_A1,
+    USER_OP_A1_ROTATED,
+    USER_OP_B1,
+    USER_OP_ONLY,
+    USER_OP_DISABLED,
+    USER_OP_DISABLED_USER,
+    USER_OP_EXTRA,
+)
+FIXTURE_USERS = (
+    USER_A1,
+    USER_MULTI,
+    USER_NO_RECORD,
+    USER_DISABLED,
+    USER_PLAIN,
+    USER_MFG,
+    *OPERATOR_USERS,
+)
 
 WIP = "WIP"
 FG = "FG"
@@ -91,9 +118,25 @@ def ensure_base_fixtures():
     ensure_principal(USER_A1, [SITE_A1])
     ensure_principal(USER_MULTI, [SITE_A2, SITE_B1])
     ensure_principal(USER_DISABLED, [SITE_A1], enabled=0)
+    ensure_operator_fixtures()
     frappe.db.commit()
     for user in FIXTURE_USERS:
         frappe.clear_cache(user=user)
+
+
+def ensure_operator_fixtures():
+    for user in (USER_OP_A1, USER_OP_A1_ROTATED, USER_OP_DISABLED, USER_OP_DISABLED_USER):
+        ensure_user(user, OPERATOR_ROLES)
+        ensure_principal(user, [SITE_A1], enabled=int(user != USER_OP_DISABLED))
+    ensure_user(USER_OP_B1, OPERATOR_ROLES)
+    ensure_principal(USER_OP_B1, [SITE_B1])
+    ensure_user(USER_OP_ONLY, [OPERATOR_ROLE])
+    # A principal saved while valid, whose user then gained another role.
+    ensure_user(USER_OP_EXTRA, OPERATOR_ROLES)
+    ensure_principal(USER_OP_EXTRA, [SITE_A1])
+    ensure_user(USER_OP_EXTRA, [*OPERATOR_ROLES, "Stock User"])
+    for user in OPERATOR_USERS:
+        frappe.db.set_value("User", user, "enabled", int(user != USER_OP_DISABLED_USER))
 
 
 def ensure_uom(name):
