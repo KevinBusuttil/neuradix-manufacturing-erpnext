@@ -1,0 +1,230 @@
+{
+  "schema": "neuradix.erpnext.command_hash_vectors.v1",
+  "contract_version": "0.4.0-draft",
+  "algorithm": "sha256-canonical-v1",
+  "vectors": [
+    {
+      "name": "ascii_minimal",
+      "input": {
+        "command_type": "neuradix.test.synthetic_effect",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "behaviour": "commit",
+          "marker": "vector-1"
+        },
+        "payload_schema": "neuradix.test.synthetic_effect.v1",
+        "site": "NXT-A1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"behaviour\":\"commit\",\"marker\":\"vector-1\"},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "payload_hash": "sha256:bdc50035072abaa807e120125cb28d96f31d829ba170250151c81e2c4feec018"
+    },
+    {
+      "name": "non_ascii_raw_utf8",
+      "input": {
+        "command_type": "neuradix.test.synthetic_effect",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "behaviour": "commit",
+          "marker": "Ordre-Été-🔧 Ω 製造"
+        },
+        "payload_schema": "neuradix.test.synthetic_effect.v1",
+        "site": "NXT-B1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"behaviour\":\"commit\",\"marker\":\"Ordre-Été-🔧 Ω 製造\"},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-B1\"}",
+      "payload_hash": "sha256:a21b9f5c7ebe295fac429ba7dccc34c716fb7737b7c4bd167dc629c7c62b0881"
+    },
+    {
+      "name": "control_characters",
+      "input": {
+        "command_type": "neuradix.test.synthetic_effect",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "behaviour": "commit",
+          "marker": "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f"
+        },
+        "payload_schema": "neuradix.test.synthetic_effect.v1",
+        "site": "NXT-A1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"behaviour\":\"commit\",\"marker\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\"},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "payload_hash": "sha256:6fd844b24754e8ed03e15251dc258f45e100747166f4e36570f5fc3f0a07f3ad"
+    },
+    {
+      "name": "quote_backslash_slash",
+      "input": {
+        "command_type": "neuradix.test.synthetic_effect",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "behaviour": "commit",
+          "marker": "a\"b\\c/d"
+        },
+        "payload_schema": "neuradix.test.synthetic_effect.v1",
+        "site": "NXT-A1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"behaviour\":\"commit\",\"marker\":\"a\\\"b\\\\c/d\"},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "payload_hash": "sha256:c9a336ecf48c22c45ae576682d79a60af1b26f2aaa8a9b66e1d9d713a36f3cf7"
+    },
+    {
+      "name": "nested_objects_and_key_order",
+      "input": {
+        "command_type": "neuradix.example.nested_shape",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "z": {
+            "b": [
+              3,
+              {
+                "y": null,
+                "x": true
+              }
+            ],
+            "a": {}
+          },
+          "a": [],
+          "B": false,
+          "aa": {
+            "nested": {
+              "deeper": {
+                "deepest": [
+                  "x",
+                  1,
+                  -1,
+                  0
+                ]
+              }
+            }
+          },
+          "a_b": "underscore sorts after uppercase and before lowercase"
+        },
+        "payload_schema": "neuradix.example.nested_shape.v1",
+        "site": "NXT-A1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.example.nested_shape\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"B\":false,\"a\":[],\"a_b\":\"underscore sorts after uppercase and before lowercase\",\"aa\":{\"nested\":{\"deeper\":{\"deepest\":[\"x\",1,-1,0]}}},\"z\":{\"a\":{},\"b\":[3,{\"x\":true,\"y\":null}]}},\"payload_schema\":\"neuradix.example.nested_shape.v1\",\"site\":\"NXT-A1\"}",
+      "payload_hash": "sha256:287fea7be77323ae8b9dc53a959e67eb426bccc70560292d86d938f182cd1e98"
+    },
+    {
+      "name": "integer_bounds",
+      "input": {
+        "command_type": "neuradix.example.integers",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "max": 9007199254740991,
+          "min": -9007199254740991,
+          "zero": 0,
+          "one": 1
+        },
+        "payload_schema": "neuradix.example.integers.v1",
+        "site": "NXT-A1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.example.integers\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"max\":9007199254740991,\"min\":-9007199254740991,\"one\":1,\"zero\":0},\"payload_schema\":\"neuradix.example.integers.v1\",\"site\":\"NXT-A1\"}",
+      "payload_hash": "sha256:ae19bc33ecd4023b563616b10b971e9647f3f388e328a27f631dd3e825b03ac9"
+    },
+    {
+      "name": "utf16_code_unit_key_order",
+      "input": {
+        "command_type": "neuradix.example.unicode_keys",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "": 1,
+          "𐀀": 2
+        },
+        "payload_schema": "neuradix.example.unicode_keys.v1",
+        "site": "NXT-A1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.example.unicode_keys\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"𐀀\":2,\"\":1},\"payload_schema\":\"neuradix.example.unicode_keys.v1\",\"site\":\"NXT-A1\"}",
+      "payload_hash": "sha256:52579e8ae78080c4c56f2b7a6fed48ad2564254674dd22af6ca40aa0af94529f"
+    },
+    {
+      "name": "decimal_quantities_are_strings",
+      "input": {
+        "command_type": "neuradix.example.quantities",
+        "origin": {
+          "command_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405162",
+          "receipt_id": "0190a6f2-7c1e-7b3a-9f00-1d2e3f405163",
+          "correlation_id": "6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b",
+          "submitted_by": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a"
+        },
+        "payload": {
+          "quantity": "12.500",
+          "uom": "Kg",
+          "work_order": "MFG-WO-2026-00001"
+        },
+        "payload_schema": "neuradix.example.quantities.v1",
+        "site": "NXT-A1"
+      },
+      "canonical": "{\"command_type\":\"neuradix.example.quantities\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"quantity\":\"12.500\",\"uom\":\"Kg\",\"work_order\":\"MFG-WO-2026-00001\"},\"payload_schema\":\"neuradix.example.quantities.v1\",\"site\":\"NXT-A1\"}",
+      "payload_hash": "sha256:cc9087c25707f62f7436f7f142f4b5e1e32d94f56832ebc73d54c08fc04e2835"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "fraction",
+      "input_json": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"quantity\":1.5},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "reason": "non_integer_number"
+    },
+    {
+      "name": "exponent",
+      "input_json": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"quantity\":1e3},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "reason": "non_integer_number"
+    },
+    {
+      "name": "integral_fraction",
+      "input_json": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"quantity\":1.0},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "reason": "non_integer_number"
+    },
+    {
+      "name": "above_max_safe_integer",
+      "input_json": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"quantity\":9007199254740992},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "reason": "integer_out_of_range"
+    },
+    {
+      "name": "below_min_safe_integer",
+      "input_json": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"quantity\":-9007199254740992},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "reason": "integer_out_of_range"
+    },
+    {
+      "name": "u64_max",
+      "input_json": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"quantity\":18446744073709551615},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "reason": "integer_out_of_range"
+    },
+    {
+      "name": "lone_surrogate",
+      "input_json": "{\"command_type\":\"neuradix.test.synthetic_effect\",\"origin\":{\"command_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405162\",\"receipt_id\":\"0190a6f2-7c1e-7b3a-9f00-1d2e3f405163\",\"correlation_id\":\"6f1c2b9e-3a4d-4e5f-8a6b-7c8d9e0f1a2b\",\"submitted_by\":\"8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a\"},\"payload\":{\"marker\":\"\\ud800\"},\"payload_schema\":\"neuradix.test.synthetic_effect.v1\",\"site\":\"NXT-A1\"}",
+      "reason": "invalid_unicode"
+    }
+  ]
+}
