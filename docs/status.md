@@ -6,7 +6,7 @@ post-merge CI run 46370202590 passed): EN-01 scoped identity and read-only Work 
 [plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
 contract `0.3.0-draft`, **development** maturity, evidence below. Current task: EN-02 receipts and
 outcome discovery (selected 5 December 2026), **implemented on the task branch with wire contract
-`0.4.0-draft` and awaiting review, CI and merge** (evidence below). Not connector certification
+`0.4.0-draft`, reviewed, passing CI and in draft PR #5, not merged** (evidence below). Not connector certification
 (EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
@@ -26,13 +26,13 @@ or certified by this decision.
 | Work Order list/detail and deletion markers | Implemented read-only; submitted and cancelled orders; keyset pagination; exact decimals |
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
-| Durable transactional command receipts | EN-02 implemented on the task branch (not merged): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
+| Durable transactional command receipts | EN-02 implemented on the task branch (reviewed, CI passing, draft PR #5, not merged): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
 | ERPNext stock/production posting | Planned EN-03; disabled (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
 
-## EN-02 evidence (task branch, 5 December 2026; not yet reviewed, merged or run in CI)
+## EN-02 evidence (task branch, 5 December 2026; reviewed and passing CI, not merged)
 
 Executed in a cloud workspace on the local disposable bench of the EN-01 v16 record: Frappe
 v16.61.0 (`8b19f8c`), ERPNext v16.61.0 (`d770a3a`), Python 3.14.6, MariaDB 10.11.14, Redis 7.0.15,
@@ -90,13 +90,33 @@ CI=1 NEURADIX_CONTRACT_CAPTURE_DIR=<dir> bench --site test.localhost run-tests -
 - Fast checks on Python 3.14: ruff check and format, schema generation check, 41 unit tests
   (including the published hash vectors and Manufacturing's canonical-form vectors), wheel build
   of 0.4.0.
-- **Not executed:** GitHub CI (the branch is not pushed; CI also sets
-  `neuradix_enable_synthetic_commands`); MariaDB 11.8 locally (the command methods run at READ
-  COMMITTED so that 11.8's `innodb_snapshot_isolation` does not refuse locking reads; this is
-  untested until CI); the lifecycle on a second, freshly created site (creating the database
-  administrator that `bench new-site` needs was not permitted in this workspace); Manufacturing's
-  consumer, vendored copy and live tests (separate repository); any stock, production or posting
-  behaviour (none exists).
+- **GitHub CI** (MariaDB 11.8, a fresh site with `allow_tests` and
+  `neuradix_enable_synthetic_commands`, the full real-site suite and the package job): passed on
+  `e6b198c` (runs 47506540900, 47506544099) and on the review-fix head `fdb2e5a` (runs
+  47509553098, 47509559760). The READ COMMITTED isolation of the command methods therefore also
+  holds on MariaDB 11.8 with `innodb_snapshot_isolation`.
+- **Review:** a multi-agent adversarial review of the EN-02 diff (atomicity, contract, security,
+  tests) reported 9 findings; one was confirmed and fixed in `fdb2e5a`: the synthetic operation
+  answered 500 (an unknown outcome to a caller) instead of 417 `InvalidCommand` for a correctly
+  hashed payload whose `behaviour` was a list or object. The HTTP validation test now sends nine
+  such payloads (each 417, nothing recorded); a mutation reverting the fix fails it. The other 8
+  were refuted for EN-02 (no reachable failure today); the operation rules they motivate for EN-03
+  are now stated in `integration/operations.py`: `apply` never commits, rolls back or runs DDL, and
+  a durable rejection drops queued commit callbacks without running rollback watchers or trimming
+  Frappe's webhook queue, which the first posting operation must handle. The capabilities schema
+  now describes `command_types` as unique pairs sorted by the pair, as implemented. After the fix:
+  real-site suite 107 tests OK, ruff, schema check and 41 unit tests clean.
+- **Manufacturing consumer** (Manufacturing PR #12, vendored contract at `fdb2e5a`): its ERPNext
+  client and adapter decode every observed fixture and refuse the negative fixtures; its live tests
+  against this companion on the same local v16 bench pass: discovery and fencing through the
+  site's binding, and end-to-end delivery by Manufacturing's real outbox worker of the synthetic
+  command (a lost committed answer confirmed applied, a 500 before the effect fenced and retried
+  once under generation 2, a lost durable rejection confirmed rejected, abandon changing nothing
+  here). Manufacturing's CI repeats them in its `erpnext-live` job.
+- **Not executed:** the lifecycle on a second, freshly created site (creating the database
+  administrator that `bench new-site` needs was not permitted in this workspace; CI's fresh site
+  covers install only); any stock, production or posting behaviour (none exists). The synthetic
+  command proves the receipt boundary only; it is not posting qualification.
 
 ## EN-01 on ERPNext v16 evidence (merged in PR #4)
 

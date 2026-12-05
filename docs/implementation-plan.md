@@ -74,6 +74,8 @@ first, qualify v16 separately later).
   command, receipt and discovery contracts from the neutral intent draft while its business
   policies stay pending. Coordinate it with Manufacturing's MF-02
   increment 6 (elevated re-authentication and audited uncertain-delivery resolution).
+  Implemented with contract `0.4.0-draft` (draft PR #5; Manufacturing's side is PR #12, merged
+  after this one); see [status](status.md#en-02-evidence-task-branch-5-december-2026-reviewed-and-passing-ci-not-merged).
 - **EN-03 / MF-04:** only after those guarantees, implement and prove the first selected
   production posting flow, including duplicate delivery, lost-response recovery and reconciliation.
   Subsequent ERP connectors follow demonstrated customer needs and separate qualification.
@@ -82,7 +84,8 @@ first, qualify v16 separately later).
 
 This app owns scoped ERPNext methods and future transactional methods and outcome discovery.
 EN-01 scoped reads are merged; EN-02 command receipts and outcome discovery (with a synthetic,
-test-only command type) are implemented on the task branch, pending review and merge. Rust invokes the companion's methods; it does not
+test-only command type) are implemented on the task branch, reviewed and passing CI in draft
+PR #5, pending merge (before Manufacturing PR #12). Rust invokes the companion's methods; it does not
 write stock/accounting tables or reconstruct ERPNext submit/cancel rules.
 ERPNext controls its inventory ledger and Asset Maintenance schedule. Manufacturing controls factory
 workflow and equipment-release decisions. Robotics Platform controls qualified equipment execution.
