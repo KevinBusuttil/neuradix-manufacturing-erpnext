@@ -1,4 +1,4 @@
-"""Generate the published JSON Schemas for the companion read contract.
+"""Generate the published JSON Schemas for the companion contract (reads and commands).
 
 The schemas are committed under ``neuradix_manufacturing_erpnext/contracts`` and copied
 verbatim into the Manufacturing repository. Run this script after changing a definition;
@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-CONTRACT_VERSION = "0.3.0-draft"
+CONTRACT_VERSION = "0.4.0-draft"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "neuradix_manufacturing_erpnext" / "contracts"
 BASE_ID = "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/"
@@ -27,6 +27,15 @@ ERP_TIMESTAMP = (
 ERP_DATE = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 VERSION = r"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}$"
 SITE_ID = r"^[A-Z0-9][A-Z0-9_-]{0,63}$"
+# Command contract (EN-02); mirrors integration/command_request.py.
+UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+NIL_UUID = "00000000-0000-0000-0000-000000000000"
+COMMAND_TYPE_BODY = r"[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39}){1,4}"
+COMMAND_TYPE = "^" + COMMAND_TYPE_BODY + "$"
+PAYLOAD_SCHEMA = "^" + COMMAND_TYPE_BODY + r"\.v[1-9][0-9]{0,3}$"
+PAYLOAD_HASH = r"^sha256:[0-9a-f]{64}$"
+REJECTION_CODE = r"^[a-z][a-z0-9_]{0,63}$"
+MAX_GENERATION = 2**53 - 1
 
 
 def nullable(schema):
@@ -200,6 +209,114 @@ DEFS = {
             "last_lifecycle": {"enum": ["submitted", "cancelled"]},
         }
     ),
+    "uuid": {
+        "type": "string",
+        "pattern": UUID,
+        "not": {"const": NIL_UUID},
+        "description": "Lowercase hyphenated UUID; the nil UUID is refused.",
+    },
+    "command_key": {
+        "$ref": "#/$defs/uuid",
+        "description": "Command key: Manufacturing's outbox message_id. One receipt per key per "
+        "ERP instance.",
+    },
+    "generation": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": MAX_GENERATION,
+        "description": "Manufacturing's delivery lease generation, the fencing token.",
+    },
+    "command_type": {"type": "string", "pattern": COMMAND_TYPE},
+    "payload_schema": {"type": "string", "pattern": PAYLOAD_SCHEMA},
+    "payload_hash": {
+        "type": "string",
+        "pattern": PAYLOAD_HASH,
+        "description": "sha256-canonical-v1 of {command_type, origin, payload, payload_schema, "
+        "site}; recomputed by the server.",
+    },
+    "origin": obj(
+        {
+            "command_id": {"$ref": "#/$defs/uuid"},
+            "receipt_id": {"$ref": "#/$defs/uuid"},
+            "correlation_id": {"$ref": "#/$defs/uuid"},
+            "submitted_by": {"$ref": "#/$defs/uuid"},
+        }
+    ),
+    "native_ref": obj(
+        {
+            "doctype": {"$ref": "#/$defs/doc_name"},
+            "name": {"$ref": "#/$defs/doc_name"},
+        }
+    ),
+}
+
+
+def receipt_variant(status, command, applied, fenced, result, rejection, refs):
+    """One closed receipt shape; every member is always present."""
+    return obj(
+        {
+            "key": {"$ref": "#/$defs/command_key"},
+            "site_id": {"type": "string", "pattern": SITE_ID},
+            "status": {"const": status},
+            "command_type": command({"$ref": "#/$defs/command_type"}),
+            "payload_schema": command({"$ref": "#/$defs/payload_schema"}),
+            "payload_hash": command({"$ref": "#/$defs/payload_hash"}),
+            "origin": command({"$ref": "#/$defs/origin"}),
+            "applied_generation": applied,
+            "fenced_through": fenced,
+            "recorded_at": {"$ref": "#/$defs/erp_timestamp"},
+            "result": result,
+            "rejection_code": rejection,
+            "native_refs": refs,
+        }
+    )
+
+
+NULL = {"type": "null"}
+FINAL_OR_FENCED = ("committed", "rejected", "fenced")
+NO_REFS = {"type": "array", "maxItems": 0}
+
+
+def present(schema):
+    return schema
+
+
+def absent(_schema):
+    return NULL
+
+
+DEFS["command_receipt"] = {
+    "description": "Durable receipt of one command key. committed and rejected are final. "
+    "A fenced receipt that no request applied carries no command members.",
+    "oneOf": [
+        receipt_variant(
+            "committed",
+            present,
+            {"$ref": "#/$defs/generation"},
+            nullable({"$ref": "#/$defs/generation"}),
+            {"type": "object", "description": "The operation's result (at most 4 KiB canonical)."},
+            NULL,
+            {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/native_ref"}},
+        ),
+        receipt_variant(
+            "rejected",
+            present,
+            {"$ref": "#/$defs/generation"},
+            nullable({"$ref": "#/$defs/generation"}),
+            NULL,
+            {"type": "string", "pattern": REJECTION_CODE},
+            NO_REFS,
+        ),
+        receipt_variant(
+            "fenced",
+            absent,
+            NULL,
+            {"$ref": "#/$defs/generation"},
+            NULL,
+            NULL,
+            NO_REFS,
+        ),
+    ],
 }
 
 
@@ -253,7 +370,7 @@ def capabilities():
                 "post_stock": {"const": False},
                 "post_production": {"const": False},
                 "maintenance_sync": {"const": False},
-                "discover_command_outcome": {"const": False},
+                "discover_command_outcome": {"const": True},
             }
         ),
         "read_contracts": obj(
@@ -262,6 +379,28 @@ def capabilities():
                 "work_order_detail": {"const": "neuradix.erpnext.work_order_detail.v1"},
                 "work_order_deletion_page": {
                     "const": "neuradix.erpnext.work_order_deletion_page.v1"
+                },
+            }
+        ),
+        "commands": obj(
+            {
+                "request_schema": {"const": "neuradix.erpnext.command_request.v1"},
+                "result_schema": {"const": "neuradix.erpnext.command_result.v1"},
+                "outcome_schema": {"const": "neuradix.erpnext.command_outcome.v1"},
+                "fence_schema": {"const": "neuradix.erpnext.fence_result.v1"},
+                "key_scope": {"const": "erp_instance"},
+                "hash": {"const": "sha256-canonical-v1"},
+                "command_types": {
+                    "type": "array",
+                    "description": "Executable (command_type, payload_schema) pairs, each "
+                    "once, sorted by command_type then payload_schema; empty in production "
+                    "until EN-03.",
+                    "items": obj(
+                        {
+                            "command_type": {"$ref": "#/$defs/command_type"},
+                            "payload_schema": {"$ref": "#/$defs/payload_schema"},
+                        }
+                    ),
                 },
             }
         ),
@@ -284,11 +423,47 @@ def capabilities():
                 {
                     "user": {"type": "string", "minLength": 1},
                     "sites": {"type": "array", "items": {"$ref": "#/$defs/site"}},
+                    "command_access": {
+                        "type": "boolean",
+                        "description": "The principal holds the Operator role.",
+                    },
                 }
             )
         ),
         "source": {"$ref": "#/$defs/source"},
     }
+
+
+def command_request():
+    return {
+        "schema": {"const": "neuradix.erpnext.command_request.v1"},
+        "contract_version": {"const": CONTRACT_VERSION},
+        "key": {"$ref": "#/$defs/command_key"},
+        "generation": {"$ref": "#/$defs/generation"},
+        "site": {"type": "string", "pattern": SITE_ID},
+        "command_type": {"$ref": "#/$defs/command_type"},
+        "payload_schema": {"$ref": "#/$defs/payload_schema"},
+        "payload": {
+            "type": "object",
+            "description": "Canonical subset only: integers within 2^53-1 (no fractions or "
+            "exponents), nesting at most 128 levels, at most 16 KiB canonical.",
+        },
+        "origin": {"$ref": "#/$defs/origin"},
+        "payload_hash": {"$ref": "#/$defs/payload_hash"},
+    }
+
+
+def command_answer(schema_id, extra):
+    properties = {
+        "schema": {"const": schema_id},
+        "contract_version": {"const": CONTRACT_VERSION},
+        "generated_at": {"$ref": "#/$defs/erp_timestamp"},
+        "source": {"$ref": "#/$defs/source"},
+        "site": {"$ref": "#/$defs/site"},
+        "key": {"$ref": "#/$defs/command_key"},
+        **extra,
+    }
+    return properties
 
 
 def used_defs(root):
@@ -313,7 +488,34 @@ def used_defs(root):
     return {key: DEFS[key] for key in sorted(seen)}
 
 
-def document(schema_id, title, properties, description):
+def status_binding(member, statuses, null_status=None):
+    """Tie an answer's ``member`` to its receipt: the same status, null only for ``null_status``."""
+    rules = [
+        {
+            "if": {"properties": {member: {"const": status}}, "required": [member]},
+            "then": {
+                "properties": {
+                    "receipt": {
+                        "type": "object",
+                        "required": ["status"],
+                        "properties": {"status": {"const": status}},
+                    }
+                }
+            },
+        }
+        for status in statuses
+    ]
+    if null_status:
+        rules.append(
+            {
+                "if": {"properties": {member: {"const": null_status}}, "required": [member]},
+                "then": {"properties": {"receipt": NULL}},
+            }
+        )
+    return {"allOf": rules}
+
+
+def document(schema_id, title, properties, description, constraints=None):
     body = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": BASE_ID + schema_id + ".schema.json",
@@ -324,6 +526,7 @@ def document(schema_id, title, properties, description):
         "required": sorted(properties),
         "properties": properties,
     }
+    body.update(constraints or {})
     body["$defs"] = used_defs(body)
     return body
 
@@ -355,11 +558,61 @@ def build():
             "Best-effort deletion markers from Frappe's Deleted Document log. Periodic full "
             "reconciliation remains required.",
         ),
+        "neuradix.erpnext.command_request.v1": document(
+            "neuradix.erpnext.command_request.v1",
+            "Companion command request",
+            command_request(),
+            "The `command` member of a submit_command JSON body. Unknown members are refused.",
+        ),
+        "neuradix.erpnext.command_result.v1": document(
+            "neuradix.erpnext.command_result.v1",
+            "Companion command result",
+            command_answer(
+                "neuradix.erpnext.command_result.v1",
+                {
+                    "outcome": {"enum": ["committed", "rejected", "fenced"]},
+                    "replayed": {"type": "boolean"},
+                    "receipt": {"$ref": "#/$defs/command_receipt"},
+                },
+            ),
+            "Recorded outcome of submit_command; replayed is true when the receipt already "
+            "existed with the same hash. Returned inside Frappe's `message` wrapper.",
+            status_binding("outcome", FINAL_OR_FENCED),
+        ),
+        "neuradix.erpnext.command_outcome.v1": document(
+            "neuradix.erpnext.command_outcome.v1",
+            "Companion command outcome lookup",
+            command_answer(
+                "neuradix.erpnext.command_outcome.v1",
+                {
+                    "status": {"enum": ["committed", "rejected", "fenced", "not_found"]},
+                    "receipt": nullable({"$ref": "#/$defs/command_receipt"}),
+                },
+            ),
+            "Result of command_outcome. not_found (receipt null) proves only that no receipt "
+            "was visible to that read in the caller's scope.",
+            status_binding("status", FINAL_OR_FENCED, "not_found"),
+        ),
+        "neuradix.erpnext.fence_result.v1": document(
+            "neuradix.erpnext.fence_result.v1",
+            "Companion command fence result",
+            command_answer(
+                "neuradix.erpnext.fence_result.v1",
+                {
+                    "status": {"enum": ["committed", "rejected", "fenced", "in_progress"]},
+                    "receipt": nullable({"$ref": "#/$defs/command_receipt"}),
+                },
+            ),
+            "Result of fence_command. fenced is authoritative: no request with the key and a "
+            "generation at or below fenced_through will apply. in_progress (receipt null) "
+            "recorded nothing.",
+            status_binding("status", FINAL_OR_FENCED, "in_progress"),
+        ),
         "neuradix.erpnext.capabilities.v1": document(
             "neuradix.erpnext.capabilities.v1",
             "Companion capability profile",
             capabilities(),
-            "Declared companion operations and read-contract identifiers.",
+            "Declared companion operations, read-contract identifiers and command contract.",
         ),
     }
     return {f"{key}.schema.json": value for key, value in documents.items()}

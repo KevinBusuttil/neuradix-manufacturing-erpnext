@@ -129,6 +129,35 @@ class AuthAllowlistTests(unittest.TestCase):
         for method, path, form in refused:
             with self.subTest(method=method, path=path, form=form):
                 self.assertFalse(is_allowed_request(method, path, form))
+                self.assertFalse(is_allowed_request(method, path, form, operator=True))
+
+    def test_command_methods_need_the_operator_role_and_their_http_method(self):
+        from neuradix_manufacturing_erpnext.integration.routes import is_allowed_request
+
+        base = "/api/method/neuradix_manufacturing_erpnext.api.v1."
+        allowed = {"submit_command": "POST", "fence_command": "POST", "command_outcome": "GET"}
+        for method, http in allowed.items():
+            for prefix in (base, base.replace("/api/", "/api/v1/")):
+                path = prefix + method
+                with self.subTest(path=path):
+                    self.assertTrue(is_allowed_request(http, path, {}, operator=True))
+                    self.assertFalse(is_allowed_request(http, path, {}))
+                    other = "GET" if http == "POST" else "POST"
+                    self.assertFalse(is_allowed_request(other, path, {}, operator=True))
+                    self.assertFalse(
+                        is_allowed_request(http, path, {"cmd": "frappe.client.get"}, operator=True)
+                    )
+        self.assertFalse(
+            is_allowed_request(
+                "POST",
+                "/api/v2/method/neuradix_manufacturing_erpnext.api.v1.submit_command",
+                {},
+                operator=True,
+            )
+        )
+        # Operators keep the read methods (GET only).
+        self.assertTrue(is_allowed_request("GET", base + "work_orders", {}, operator=True))
+        self.assertFalse(is_allowed_request("POST", base + "work_orders", {}, operator=True))
 
 
 if __name__ == "__main__":

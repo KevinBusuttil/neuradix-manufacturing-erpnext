@@ -7,7 +7,7 @@ from neuradix_manufacturing_erpnext.integration.constants import SCHEMA_CAPABILI
 from neuradix_manufacturing_erpnext.tests import fixtures as fx
 from neuradix_manufacturing_erpnext.tests.base import RealSiteTestCase
 
-WRITE_OPERATIONS = ("post_stock", "post_production", "maintenance_sync", "discover_command_outcome")
+WRITE_OPERATIONS = ("post_stock", "post_production", "maintenance_sync")
 
 
 class TestCapabilities(RealSiteTestCase):
@@ -17,6 +17,8 @@ class TestCapabilities(RealSiteTestCase):
         self.assertEqual(result["maturity"], "development")
         self.assertTrue(result["operations"]["read_work_orders"])
         self.assertFalse(any(result["operations"][name] for name in WRITE_OPERATIONS))
+        # EN-02: Operator principals can discover command outcomes.
+        self.assertTrue(result["operations"]["discover_command_outcome"])
         self.assertIsNone(result["principal"])
 
     def test_principal_sees_only_its_own_sites(self):

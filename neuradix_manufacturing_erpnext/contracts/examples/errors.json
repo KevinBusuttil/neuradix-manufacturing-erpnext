@@ -3,6 +3,22 @@
     "exc_type": "AuthenticationError",
     "http_status": 401
   },
+  "command_forbidden": {
+    "exc_type": "PermissionError",
+    "http_status": 403
+  },
+  "command_key_busy": {
+    "exc_type": "CommandKeyBusy",
+    "http_status": 503
+  },
+  "command_key_conflict": {
+    "exc_type": "CommandKeyConflict",
+    "http_status": 409
+  },
+  "command_method_not_allowed": {
+    "exc_type": "PermissionError",
+    "http_status": 403
+  },
   "generic_route_forbidden": {
     "exc_type": "PermissionError",
     "http_status": 403
@@ -10,6 +26,10 @@
   "guest_forbidden": {
     "exc_type": "PermissionError",
     "http_status": 403
+  },
+  "invalid_command": {
+    "exc_type": "InvalidCommand",
+    "http_status": 417
   },
   "invalid_page_size": {
     "exc_type": "ValidationError",
@@ -23,8 +43,16 @@
     "exc_type": "DoesNotExistError",
     "http_status": 404
   },
+  "payload_hash_mismatch": {
+    "exc_type": "PayloadHashMismatch",
+    "http_status": 417
+  },
   "site_forbidden": {
     "exc_type": "PermissionError",
     "http_status": 403
+  },
+  "unsupported_command_type": {
+    "exc_type": "UnsupportedCommandType",
+    "http_status": 417
   }
 }

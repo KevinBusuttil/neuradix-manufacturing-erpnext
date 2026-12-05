@@ -1,0 +1,44 @@
+{
+  "contract_version": "0.4.0-draft",
+  "generated_at": "2026-12-05T04:44:12.957273-05:00",
+  "key": "10be67ef-672c-4402-a440-01e0f1b8abdd",
+  "receipt": {
+    "applied_generation": 1,
+    "command_type": "neuradix.test.synthetic_effect",
+    "fenced_through": null,
+    "key": "10be67ef-672c-4402-a440-01e0f1b8abdd",
+    "native_refs": [
+      {
+        "doctype": "ToDo",
+        "name": "89d3lqofmk"
+      }
+    ],
+    "origin": {
+      "command_id": "96b1254b-c5df-438c-99bf-4a0366ee28ac",
+      "correlation_id": "04f1a086-1921-4699-ac25-e2265be70439",
+      "receipt_id": "e2a2d558-8220-4f03-920c-d5abd6c42e33",
+      "submitted_by": "2b579ca1-a1c0-40aa-ade1-f6c18674e963"
+    },
+    "payload_hash": "sha256:49488e694261715a59ef757a72b958eed466c00ba14a3627699456c7d58c548a",
+    "payload_schema": "neuradix.test.synthetic_effect.v1",
+    "recorded_at": "2026-12-05T04:44:12.928576-05:00",
+    "rejection_code": null,
+    "result": {
+      "todo": "89d3lqofmk"
+    },
+    "site_id": "NXT-A1",
+    "status": "committed"
+  },
+  "schema": "neuradix.erpnext.fence_result.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  },
+  "status": "committed"
+}

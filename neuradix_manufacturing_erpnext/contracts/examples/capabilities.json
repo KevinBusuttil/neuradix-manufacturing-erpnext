@@ -1,18 +1,33 @@
 {
-  "contract_version": "0.3.0-draft",
+  "commands": {
+    "command_types": [
+      {
+        "command_type": "neuradix.test.synthetic_effect",
+        "payload_schema": "neuradix.test.synthetic_effect.v1"
+      }
+    ],
+    "fence_schema": "neuradix.erpnext.fence_result.v1",
+    "hash": "sha256-canonical-v1",
+    "key_scope": "erp_instance",
+    "outcome_schema": "neuradix.erpnext.command_outcome.v1",
+    "request_schema": "neuradix.erpnext.command_request.v1",
+    "result_schema": "neuradix.erpnext.command_result.v1"
+  },
+  "contract_version": "0.4.0-draft",
   "limits": {
     "page_size_default": 50,
     "page_size_max": 200
   },
   "maturity": "development",
   "operations": {
-    "discover_command_outcome": false,
+    "discover_command_outcome": true,
     "maintenance_sync": false,
     "post_production": false,
     "post_stock": false,
     "read_work_orders": true
   },
   "principal": {
+    "command_access": false,
     "sites": [
       {
         "company": "NX Test Alpha Manufacturing Ltd",

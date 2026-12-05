@@ -1,0 +1,18 @@
+{
+  "contract_version": "0.4.0-draft",
+  "generated_at": "2026-12-05T04:44:10.436978-05:00",
+  "key": "d9c9dd17-fb5d-4728-b876-e2aca24ce6fa",
+  "receipt": null,
+  "schema": "neuradix.erpnext.command_outcome.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  },
+  "status": "not_found"
+}
