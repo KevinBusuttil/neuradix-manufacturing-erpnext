@@ -16,7 +16,9 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     BOOTSTRAP_ROLE,
     IMPLICIT_ROLES,
     INTEGRATION_ROLE,
+    INTEGRATION_ROLES,
     NOT_PERMITTED_MESSAGE,
+    OPERATOR_ROLE,
     PRINCIPAL_DOCTYPE,
     PRINCIPAL_SITE_DOCTYPE,
 )
@@ -26,6 +28,8 @@ from neuradix_manufacturing_erpnext.integration.constants import (
 class Principal:
     user: str
     sites: dict = field(default_factory=dict)
+    # Holds the Operator role: may submit, fence and look up command receipts (EN-02).
+    operator: bool = False
 
     def site(self, site_id):
         """Return an authorized site. Unknown, disabled and unauthorized sites look identical."""
@@ -37,6 +41,7 @@ class Principal:
         return {
             "user": self.user,
             "sites": [self.sites[key].as_contract() for key in sorted(self.sites)],
+            "command_access": self.operator,
         }
 
 
@@ -46,14 +51,21 @@ def deny():
 
 
 def holds_integration_role(user):
+    """True for a user holding the Reader or Operator role (route restriction applies)."""
     if user in (None, "", "Guest", "Administrator"):
         return False
-    return INTEGRATION_ROLE in frappe.get_roles(user)
+    return bool(INTEGRATION_ROLES & set(frappe.get_roles(user)))
+
+
+def holds_operator_role(user):
+    if user in (None, "", "Guest", "Administrator"):
+        return False
+    return OPERATOR_ROLE in frappe.get_roles(user)
 
 
 def disallowed_roles(user):
-    """Roles beyond the integration role; any of them disqualifies a principal."""
-    return sorted(set(frappe.get_roles(user)) - IMPLICIT_ROLES - {INTEGRATION_ROLE})
+    """Roles beyond the integration roles; any of them disqualifies a principal."""
+    return sorted(set(frappe.get_roles(user)) - IMPLICIT_ROLES - INTEGRATION_ROLES)
 
 
 def is_bootstrap_administrator(user):
@@ -61,9 +73,16 @@ def is_bootstrap_administrator(user):
 
 
 def resolve_principal(user=None):
-    """Return the active principal for ``user`` or raise ``frappe.PermissionError``."""
+    """Return the active principal for ``user`` or raise ``frappe.PermissionError``.
+
+    A principal holds the Reader role, optionally the Operator role, and no other role. The
+    Operator role alone does not make a user a principal.
+    """
     user = user or frappe.session.user
-    if not holds_integration_role(user):
+    if user in (None, "", "Guest", "Administrator"):
+        deny()
+    roles = set(frappe.get_roles(user))
+    if INTEGRATION_ROLE not in roles:
         deny()
     if disallowed_roles(user):
         deny()
@@ -85,10 +104,18 @@ def resolve_principal(user=None):
         site = scope.load_site(site_id)
         if site is not None:
             sites[site.site_id] = site
-    return Principal(user=user, sites=sites)
+    return Principal(user=user, sites=sites, operator=OPERATOR_ROLE in roles)
 
 
 def require_principal():
     if frappe.session.user == "Guest":
         deny()
     return resolve_principal(frappe.session.user)
+
+
+def require_operator(user=None):
+    """Return the active principal if it also holds the Operator role; otherwise deny."""
+    principal = resolve_principal(user or frappe.session.user)
+    if not principal.operator:
+        deny()
+    return principal
