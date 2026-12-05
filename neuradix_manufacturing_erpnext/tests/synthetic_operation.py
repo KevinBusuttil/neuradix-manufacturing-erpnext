@@ -1,0 +1,141 @@
+"""Synthetic, test-only command operation that proves the EN-02 transaction boundary.
+
+Registered by ``integration.operations`` only when the site configuration sets both
+``allow_tests`` and ``neuradix_enable_synthetic_commands`` (disposable test sites). Production
+sites set neither, so the command type is unavailable there. The effect inserts one ``ToDo``; it
+never touches stock, production or accounts.
+
+Payload ``neuradix.test.synthetic_effect.v1``: ``{"marker": 1-64 characters, "behaviour": ...,
+"hold": optional bool}``. Behaviours:
+
+* ``commit``: insert the ToDo and return ``{"todo": name}``;
+* ``reject``: insert the ToDo and queue after-commit work, then raise
+  ``CommandRejected("synthetic_rejected")`` (the executor must undo both);
+* ``fail_before_effect``, ``fail_after_effect``, ``fail_at_commit`` (a ``before_commit`` callback
+  raises) and ``fail_after_commit`` (an ``after_commit`` callback raises once the data is
+  committed): transient faults. They fail the first attempt for a command key in the serving
+  process and apply normally when the same request is sent again.
+
+``hold: true`` pauses the effect, after the ToDo insert and with the transaction open, until the
+test releases the gate armed with :func:`arm_hold` for that marker (hard timeout
+:data:`HOLD_TIMEOUT_SECONDS`, after which the request fails and rolls back). Gates and fault
+memory are module state shared with request threads of the same test process.
+"""
+
+import threading
+from dataclasses import dataclass, field
+
+import frappe
+
+from neuradix_manufacturing_erpnext.integration.command_errors import (
+    CommandRejected,
+    InvalidCommand,
+)
+
+COMMAND_TYPE = "neuradix.test.synthetic_effect"
+PAYLOAD_SCHEMA = "neuradix.test.synthetic_effect.v1"
+REJECTION_CODE = "synthetic_rejected"
+BEHAVIOURS = frozenset(
+    {
+        "commit",
+        "reject",
+        "fail_before_effect",
+        "fail_after_effect",
+        "fail_at_commit",
+        "fail_after_commit",
+    }
+)
+HOLD_TIMEOUT_SECONDS = 30
+
+_lock = threading.Lock()
+_failed_keys = set()
+_gates = {}
+# Keys whose after-commit marker callback ran (it must never run for a rejected effect).
+after_commit_ran = set()
+
+
+class SyntheticFailure(Exception):
+    """An injected fault: Frappe answers 500 and the request's transaction rolls back."""
+
+
+@dataclass
+class HoldGate:
+    reached: threading.Event = field(default_factory=threading.Event)
+    release: threading.Event = field(default_factory=threading.Event)
+
+
+def arm_hold(marker):
+    gate = HoldGate()
+    with _lock:
+        _gates[marker] = gate
+    return gate
+
+
+def description(key, marker):
+    return f"Neuradix synthetic command {key} marker {marker}"
+
+
+def _first_attempt(key):
+    """True once per key: the injected fault is transient."""
+    with _lock:
+        if key in _failed_keys:
+            return False
+        _failed_keys.add(key)
+        return True
+
+
+class SyntheticEffect:
+    command_type = COMMAND_TYPE
+    payload_schema = PAYLOAD_SCHEMA
+
+    def validate_payload(self, payload):
+        if not {"marker", "behaviour"} <= set(payload) <= {"marker", "behaviour", "hold"}:
+            raise InvalidCommand()
+        marker = payload["marker"]
+        if not isinstance(marker, str) or not 1 <= len(marker) <= 64:
+            raise InvalidCommand()
+        if payload["behaviour"] not in BEHAVIOURS:
+            raise InvalidCommand()
+        if not isinstance(payload.get("hold", False), bool):
+            raise InvalidCommand()
+
+    def apply(self, context):
+        key, payload = context.key, context.payload
+        behaviour, marker = payload["behaviour"], payload["marker"]
+        if behaviour == "fail_before_effect" and _first_attempt(key):
+            raise SyntheticFailure("injected failure before the effect")
+
+        todo = frappe.get_doc(
+            {"doctype": "ToDo", "description": description(key, marker), "status": "Open"}
+        ).insert(ignore_permissions=True)
+        frappe.db.after_commit.add(lambda: after_commit_ran.add(key))
+
+        if payload.get("hold"):
+            with _lock:
+                gate = _gates.get(marker)
+            if gate is None:
+                raise SyntheticFailure("hold requested without an armed gate")
+            gate.reached.set()
+            if not gate.release.wait(HOLD_TIMEOUT_SECONDS):
+                raise SyntheticFailure("hold was not released in time")
+
+        if behaviour == "reject":
+            raise CommandRejected(REJECTION_CODE)
+        if behaviour == "fail_after_effect" and _first_attempt(key):
+            raise SyntheticFailure("injected failure after the effect")
+        if behaviour == "fail_at_commit" and _first_attempt(key):
+            frappe.db.before_commit.add(_fail_at_commit)
+        if behaviour == "fail_after_commit" and _first_attempt(key):
+            frappe.db.after_commit.add(_fail_after_commit)
+        return {"todo": todo.name}, [{"doctype": "ToDo", "name": todo.name}]
+
+
+def _fail_at_commit():
+    raise SyntheticFailure("injected failure at commit")
+
+
+def _fail_after_commit():
+    raise SyntheticFailure("injected failure after commit")
+
+
+OPERATION = SyntheticEffect()
