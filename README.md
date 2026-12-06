@@ -5,7 +5,7 @@ product, installed as a Frappe companion app. The connector's Rust client, trans
 shared interface belong in Manufacturing. ERPNext remains authoritative for inventory,
 valuation and accounting in the stock pools assigned to this connector.
 
-**Status: EN-01 merged; EN-02 on the task branch (development).** Provides a least-privilege
+**Status: EN-01 and EN-02 merged (development).** Provides a least-privilege
 integration identity bound to Manufacturing sites, a read-only, scoped Work Order API (list,
 detail, deletion markers) and, for principals that also hold the Operator role, durable command
 receipts with conflict detection, fencing and outcome discovery (EN-02, wire contract
@@ -20,8 +20,9 @@ supported.
 first ERPNext workflow, then add connectors driven by customer demand. Capabilities are
 declared per integration profile; one ERP owns each stock pool. The immediate engineering
 step, Manufacturing's **MF-02C** neutral connector/read boundary, merged together with this app's
-v16 move (wire contract `0.3.0-draft`). The current companion increment is EN-02 (receipts and
-outcome discovery), whose business-intent policies stay pending. These are decisions and planned work: today's implementation is
+v16 move (wire contract `0.3.0-draft`). EN-02 (receipts and outcome discovery) merged on 6 December
+2026 in PR #5; the production intent's business policies stay pending and the next increment is
+Kevin's selection. These are decisions and planned work: today's implementation is
 still ERPNext-only, with scoped reads. See the self-contained
 [approved connector direction](docs/implementation-plan.md#approved-connector-direction).
 
