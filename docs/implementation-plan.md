@@ -58,21 +58,24 @@ first, qualify v16 separately later).
 - **Scope.** Qualification covers the EN-01 read contract. Stock, serial/batch and posting behaviour
   must be proven on v16 by EN-02/EN-03. The rest of this direction and sequence is unchanged.
 
-### Next sequence: MF-02C before companion writes
+### Sequence: MF-02C before companion writes (MF-02C done; EN-02 current)
 
 - **MF-02C (Manufacturing):** introduce the bounded ERP-neutral connector/read interface and
   normalized models, adapt the existing ERPNext read flow and verify the boundary with a
   deliberately different test adapter. Preserve exact quantities, external identity, site
-  scope, freshness, reconciliation and the real ERPNext checks. This is pending engineering
-  work, not an implemented multi-ERP framework.
+  scope, freshness, reconciliation and the real ERPNext checks. Done: merged in Manufacturing
+  PR #11 (with this repository's v16 move, PR #4); it is not an implemented multi-ERP framework.
 - **Companion during MF-02C:** keep the existing EN-01 `0.2.0-draft` methods, schemas and
   fixtures unchanged (superseded by the v16 override above: `0.3.0-draft` on v16). No companion code change is expected. If implementation proves a
   compatibility change necessary, document the evidence and coordinate its explicit contract
   version, manifest, migration and affected tests; do not silently alter the existing wire.
-- **EN-02 (next executable companion increment):** after MF-02C and agreement of the first
-  neutral business-intent/result contract, implement persistent command receipts, payload
-  conflict detection and outcome discovery. Coordinate it with Manufacturing's MF-02
+- **EN-02 (current increment, selected by Kevin on 5 December 2026):** implement persistent
+  command receipts, payload conflict detection and outcome discovery, defining the technical
+  command, receipt and discovery contracts from the neutral intent draft while its business
+  policies stay pending. Coordinate it with Manufacturing's MF-02
   increment 6 (elevated re-authentication and audited uncertain-delivery resolution).
+  Implemented with contract `0.4.0-draft` (draft PR #5; Manufacturing's side is PR #12, merged
+  after this one); see [status](status.md#en-02-evidence-task-branch-5-december-2026-reviewed-and-passing-ci-not-merged).
 - **EN-03 / MF-04:** only after those guarantees, implement and prove the first selected
   production posting flow, including duplicate delivery, lost-response recovery and reconciliation.
   Subsequent ERP connectors follow demonstrated customer needs and separate qualification.
@@ -80,7 +83,9 @@ first, qualify v16 separately later).
 ## Scope and ownership
 
 This app owns scoped ERPNext methods and future transactional methods and outcome discovery.
-Only EN-01 scoped reads are implemented today. Rust invokes the companion's methods; it does not
+EN-01 scoped reads are merged; EN-02 command receipts and outcome discovery (with a synthetic,
+test-only command type) are implemented on the task branch, reviewed and passing CI in draft
+PR #5, pending merge (before Manufacturing PR #12). Rust invokes the companion's methods; it does not
 write stock/accounting tables or reconstruct ERPNext submit/cancel rules.
 ERPNext controls its inventory ledger and Asset Maintenance schedule. Manufacturing controls factory
 workflow and equipment-release decisions. Robotics Platform controls qualified equipment execution.

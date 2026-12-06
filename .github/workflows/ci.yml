@@ -64,7 +64,9 @@ jobs:
           bench --site test.localhost install-app erpnext
           bench --site test.localhost install-app neuradix_manufacturing_erpnext
           bench --site test.localhost set-config allow_tests true
-      - name: Real Frappe identity, permission, Work Order read and HTTP tests
+          # Test-only synthetic command operation (EN-02); never set on production sites.
+          bench --site test.localhost set-config neuradix_enable_synthetic_commands 1
+      - name: Real Frappe identity, permission, Work Order read, command and HTTP tests
         env:
           NEURADIX_CONTRACT_CAPTURE_DIR: ${{ runner.temp }}/contract-capture
         run: |

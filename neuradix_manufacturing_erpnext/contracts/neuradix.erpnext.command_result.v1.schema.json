@@ -1,0 +1,474 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/neuradix.erpnext.command_result.v1.schema.json",
+  "title": "Companion command result",
+  "description": "Recorded outcome of submit_command; replayed is true when the receipt already existed with the same hash. Returned inside Frappe's `message` wrapper.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "generated_at",
+    "key",
+    "outcome",
+    "receipt",
+    "replayed",
+    "schema",
+    "site",
+    "source"
+  ],
+  "properties": {
+    "schema": {
+      "const": "neuradix.erpnext.command_result.v1"
+    },
+    "contract_version": {
+      "const": "0.4.0-draft"
+    },
+    "generated_at": {
+      "$ref": "#/$defs/erp_timestamp"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "site": {
+      "$ref": "#/$defs/site"
+    },
+    "key": {
+      "$ref": "#/$defs/command_key"
+    },
+    "outcome": {
+      "enum": [
+        "committed",
+        "rejected",
+        "fenced"
+      ]
+    },
+    "replayed": {
+      "type": "boolean"
+    },
+    "receipt": {
+      "$ref": "#/$defs/command_receipt"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "committed"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "receipt": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "const": "committed"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "rejected"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "receipt": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "const": "rejected"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "fenced"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "properties": {
+          "receipt": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "const": "fenced"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "command_key": {
+      "$ref": "#/$defs/uuid",
+      "description": "Command key: Manufacturing's outbox message_id. One receipt per key per ERP instance."
+    },
+    "command_receipt": {
+      "description": "Durable receipt of one command key. committed and rejected are final. A fenced receipt that no request applied carries no command members.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "applied_generation",
+            "command_type",
+            "fenced_through",
+            "key",
+            "native_refs",
+            "origin",
+            "payload_hash",
+            "payload_schema",
+            "recorded_at",
+            "rejection_code",
+            "result",
+            "site_id",
+            "status"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/command_key"
+            },
+            "site_id": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "command_type": {
+              "$ref": "#/$defs/command_type"
+            },
+            "payload_schema": {
+              "$ref": "#/$defs/payload_schema"
+            },
+            "payload_hash": {
+              "$ref": "#/$defs/payload_hash"
+            },
+            "origin": {
+              "$ref": "#/$defs/origin"
+            },
+            "applied_generation": {
+              "$ref": "#/$defs/generation"
+            },
+            "fenced_through": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/generation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "recorded_at": {
+              "$ref": "#/$defs/erp_timestamp"
+            },
+            "result": {
+              "type": "object",
+              "description": "The operation's result (at most 4 KiB canonical)."
+            },
+            "rejection_code": {
+              "type": "null"
+            },
+            "native_refs": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "$ref": "#/$defs/native_ref"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "applied_generation",
+            "command_type",
+            "fenced_through",
+            "key",
+            "native_refs",
+            "origin",
+            "payload_hash",
+            "payload_schema",
+            "recorded_at",
+            "rejection_code",
+            "result",
+            "site_id",
+            "status"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/command_key"
+            },
+            "site_id": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$"
+            },
+            "status": {
+              "const": "rejected"
+            },
+            "command_type": {
+              "$ref": "#/$defs/command_type"
+            },
+            "payload_schema": {
+              "$ref": "#/$defs/payload_schema"
+            },
+            "payload_hash": {
+              "$ref": "#/$defs/payload_hash"
+            },
+            "origin": {
+              "$ref": "#/$defs/origin"
+            },
+            "applied_generation": {
+              "$ref": "#/$defs/generation"
+            },
+            "fenced_through": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/generation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "recorded_at": {
+              "$ref": "#/$defs/erp_timestamp"
+            },
+            "result": {
+              "type": "null"
+            },
+            "rejection_code": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "native_refs": {
+              "type": "array",
+              "maxItems": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "applied_generation",
+            "command_type",
+            "fenced_through",
+            "key",
+            "native_refs",
+            "origin",
+            "payload_hash",
+            "payload_schema",
+            "recorded_at",
+            "rejection_code",
+            "result",
+            "site_id",
+            "status"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/command_key"
+            },
+            "site_id": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$"
+            },
+            "status": {
+              "const": "fenced"
+            },
+            "command_type": {
+              "type": "null"
+            },
+            "payload_schema": {
+              "type": "null"
+            },
+            "payload_hash": {
+              "type": "null"
+            },
+            "origin": {
+              "type": "null"
+            },
+            "applied_generation": {
+              "type": "null"
+            },
+            "fenced_through": {
+              "$ref": "#/$defs/generation"
+            },
+            "recorded_at": {
+              "$ref": "#/$defs/erp_timestamp"
+            },
+            "result": {
+              "type": "null"
+            },
+            "rejection_code": {
+              "type": "null"
+            },
+            "native_refs": {
+              "type": "array",
+              "maxItems": 0
+            }
+          }
+        }
+      ]
+    },
+    "command_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z][a-z0-9_]{0,39}){1,4}$"
+    },
+    "doc_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140
+    },
+    "erp_timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}[+-][0-9]{2}:[0-9]{2}$",
+      "description": "ERP wall-clock time with the ERP system time zone offset (not site time)."
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Manufacturing's delivery lease generation, the fencing token."
+    },
+    "native_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "doctype",
+        "name"
+      ],
+      "properties": {
+        "doctype": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "name": {
+          "$ref": "#/$defs/doc_name"
+        }
+      }
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_id",
+        "correlation_id",
+        "receipt_id",
+        "submitted_by"
+      ],
+      "properties": {
+        "command_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "receipt_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "submitted_by": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "payload_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "sha256-canonical-v1 of {command_type, origin, payload, payload_schema, site}; recomputed by the server."
+    },
+    "payload_schema": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z][a-z0-9_]{0,39}){1,4}\\.v[1-9][0-9]{0,3}$"
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "company",
+        "root_warehouse",
+        "site_id"
+      ],
+      "properties": {
+        "site_id": {
+          "type": "string",
+          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$"
+        },
+        "company": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "root_warehouse": {
+          "$ref": "#/$defs/doc_name"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "erp_time_zone",
+        "instance",
+        "system"
+      ],
+      "properties": {
+        "system": {
+          "const": "erpnext"
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "erp_time_zone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      },
+      "description": "Lowercase hyphenated UUID; the nil UUID is refused."
+    }
+  }
+}

@@ -1,0 +1,233 @@
+{
+ "actions": [],
+ "autoname": "Prompt",
+ "creation": "2026-12-05 12:00:00.000000",
+ "description": "Durable receipt of one Neuradix command key on this ERP instance (EN-02). Written only by the companion's command API; committed and rejected receipts are final; receipts cannot be deleted.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "site_id",
+  "company",
+  "erp_instance",
+  "first_principal",
+  "column_break_status",
+  "status",
+  "applied_generation",
+  "rejection_code",
+  "section_break_command",
+  "command_type",
+  "payload_schema",
+  "payload_hash",
+  "column_break_origin",
+  "origin_command_id",
+  "origin_receipt_id",
+  "origin_correlation_id",
+  "origin_submitted_by",
+  "section_break_fence",
+  "fenced_through",
+  "column_break_fence",
+  "fenced_by",
+  "fenced_at",
+  "section_break_outcome",
+  "result",
+  "native_refs",
+  "canonical_request"
+ ],
+ "fields": [
+  {
+   "fieldname": "site_id",
+   "fieldtype": "Link",
+   "label": "Manufacturing Site",
+   "options": "Neuradix Manufacturing Site",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "The Manufacturing site that first recorded this key; it owns the receipt."
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "erp_instance",
+   "fieldtype": "Data",
+   "label": "ERP Instance",
+   "reqd": 1,
+   "read_only": 1,
+   "description": "The Frappe site (ERP instance). Keys are unique per instance."
+  },
+  {
+   "fieldname": "first_principal",
+   "fieldtype": "Link",
+   "label": "First Principal",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1,
+   "description": "Integration user that first recorded this key."
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "applying\ncommitted\nrejected\nfenced",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "committed, rejected and fenced are the only stored states; applying exists only inside the recording transaction."
+  },
+  {
+   "fieldname": "applied_generation",
+   "fieldtype": "Long Int",
+   "label": "Applied Generation",
+   "read_only": 1,
+   "description": "Generation of the request that committed or was rejected; 0 when none."
+  },
+  {
+   "fieldname": "rejection_code",
+   "fieldtype": "Data",
+   "label": "Rejection Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_command",
+   "fieldtype": "Section Break",
+   "label": "Command"
+  },
+  {
+   "fieldname": "command_type",
+   "fieldtype": "Data",
+   "label": "Command Type",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "payload_schema",
+   "fieldtype": "Data",
+   "label": "Payload Schema",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payload_hash",
+   "fieldtype": "Data",
+   "label": "Payload Hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_origin",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "origin_command_id",
+   "fieldtype": "Data",
+   "label": "Origin Command ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "origin_receipt_id",
+   "fieldtype": "Data",
+   "label": "Origin Receipt ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "origin_correlation_id",
+   "fieldtype": "Data",
+   "label": "Origin Correlation ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "origin_submitted_by",
+   "fieldtype": "Data",
+   "label": "Origin Submitted By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_fence",
+   "fieldtype": "Section Break",
+   "label": "Fence"
+  },
+  {
+   "fieldname": "fenced_through",
+   "fieldtype": "Long Int",
+   "label": "Fenced Through Generation",
+   "read_only": 1,
+   "description": "No request with this key and a generation at or below this value applies; 0 when never fenced."
+  },
+  {
+   "fieldname": "column_break_fence",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fenced_by",
+   "fieldtype": "Link",
+   "label": "Fenced By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fenced_at",
+   "fieldtype": "Datetime",
+   "label": "Fenced At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_outcome",
+   "fieldtype": "Section Break",
+   "label": "Outcome"
+  },
+  {
+   "fieldname": "result",
+   "fieldtype": "Code",
+   "label": "Result",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "Canonical JSON of the operation's result (committed only)."
+  },
+  {
+   "fieldname": "native_refs",
+   "fieldtype": "Code",
+   "label": "Native References",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "Canonical JSON list of documents the effect created or changed (committed only)."
+  },
+  {
+   "fieldname": "canonical_request",
+   "fieldtype": "Code",
+   "label": "Canonical Request",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "The canonical text whose SHA-256 is the payload hash: evidence of what was submitted."
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-05 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Neuradix Manufacturing ERPNext",
+ "name": "Neuradix Command Receipt",
+ "naming_rule": "Set by user",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager"
+  }
+ ],
+ "read_only": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

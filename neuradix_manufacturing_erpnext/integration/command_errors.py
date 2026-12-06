@@ -1,0 +1,52 @@
+"""Command errors with their HTTP statuses. Dependency-free.
+
+Frappe answers an exception with its ``http_status_code`` attribute and reports the class name as
+``exc_type``; integration principals (Website Users) receive only ``exc_type``, so these classes
+are raised without a message that would need translating or could disclose details.
+"""
+
+
+class CommandError(Exception):
+    http_status_code = 417
+
+
+class InvalidCommand(CommandError):
+    """Malformed envelope, version, unknown member, generation, key or payload."""
+
+    http_status_code = 417
+
+
+class PayloadHashMismatch(CommandError):
+    """The recomputed canonical hash differs from the request's ``payload_hash``."""
+
+    http_status_code = 417
+
+
+class UnsupportedCommandType(CommandError):
+    """The command type and payload schema are not available on this ERP instance."""
+
+    http_status_code = 417
+
+
+class CommandKeyConflict(CommandError):
+    """The key has a receipt with another hash, or belongs to another Manufacturing site."""
+
+    http_status_code = 409
+
+
+class CommandKeyBusy(CommandError):
+    """Another transaction held the key beyond the submission wait limit; nothing recorded."""
+
+    http_status_code = 503
+
+
+class CommandRejected(Exception):
+    """Raised by an operation to record a durable rejection with a stable ``code``.
+
+    The operation's partial work is rolled back to the effect savepoint and the receipt is recorded
+    as ``rejected``. It is a signal to the command executor, never an HTTP answer.
+    """
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code

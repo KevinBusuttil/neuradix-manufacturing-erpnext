@@ -1,0 +1,32 @@
+{
+  "contract_version": "0.4.0-draft",
+  "generated_at": "2026-12-05T04:44:13.008106-05:00",
+  "key": "660566f7-2064-470c-b32f-451e2ac35450",
+  "receipt": {
+    "applied_generation": null,
+    "command_type": null,
+    "fenced_through": 1,
+    "key": "660566f7-2064-470c-b32f-451e2ac35450",
+    "native_refs": [],
+    "origin": null,
+    "payload_hash": null,
+    "payload_schema": null,
+    "recorded_at": "2026-12-05T04:44:13.003727-05:00",
+    "rejection_code": null,
+    "result": null,
+    "site_id": "NXT-A1",
+    "status": "fenced"
+  },
+  "schema": "neuradix.erpnext.fence_result.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  },
+  "status": "fenced"
+}

@@ -1,21 +1,53 @@
 """Contract identifiers and fixed limits shared by the endpoints and dependency-free tests."""
 
-CONTRACT_VERSION = "0.3.0-draft"
+CONTRACT_VERSION = "0.4.0-draft"
 
 INTEGRATION_ROLE = "Neuradix Integration Reader"
-# Roles Frappe assigns implicitly to a Website User. A principal may hold these plus
-# INTEGRATION_ROLE, nothing else; "Desk User" (added for System Users) is deliberately excluded.
+# Optional second role of a principal: submit, fence and look up command receipts (EN-02).
+# It grants no DocType permission and never makes a user a principal on its own.
+OPERATOR_ROLE = "Neuradix Integration Operator"
+INTEGRATION_ROLES = frozenset({INTEGRATION_ROLE, OPERATOR_ROLE})
+# Roles Frappe assigns implicitly to a Website User. A principal may hold these plus the
+# integration roles, nothing else; "Desk User" (added for System Users) is deliberately excluded.
 IMPLICIT_ROLES = frozenset({"All", "Guest"})
 BOOTSTRAP_ROLE = "System Manager"
 
 SITE_DOCTYPE = "Neuradix Manufacturing Site"
 PRINCIPAL_DOCTYPE = "Neuradix Integration Principal"
 PRINCIPAL_SITE_DOCTYPE = "Neuradix Integration Principal Site"
+RECEIPT_DOCTYPE = "Neuradix Command Receipt"
 
 SCHEMA_CAPABILITIES = "neuradix.erpnext.capabilities.v1"
 SCHEMA_WORK_ORDER_PAGE = "neuradix.erpnext.work_order_page.v1"
 SCHEMA_WORK_ORDER_DETAIL = "neuradix.erpnext.work_order_detail.v1"
 SCHEMA_WORK_ORDER_DELETION_PAGE = "neuradix.erpnext.work_order_deletion_page.v1"
+SCHEMA_COMMAND_REQUEST = "neuradix.erpnext.command_request.v1"
+SCHEMA_COMMAND_RESULT = "neuradix.erpnext.command_result.v1"
+SCHEMA_COMMAND_OUTCOME = "neuradix.erpnext.command_outcome.v1"
+SCHEMA_FENCE_RESULT = "neuradix.erpnext.fence_result.v1"
+
+# Command receipts (EN-02). One receipt per command key per ERP instance (Frappe site).
+COMMAND_KEY_SCOPE = "erp_instance"
+COMMAND_HASH_ALGORITHM = "sha256-canonical-v1"
+# Seconds a submission waits for another transaction holding the same key (then CommandKeyBusy),
+# and a fence (then in_progress).
+SUBMIT_KEY_WAIT_SECONDS = 5
+FENCE_KEY_WAIT_SECONDS = 2
+MAX_GENERATION = 2**53 - 1
+MAX_PAYLOAD_BYTES = 16 * 1024
+MAX_RESULT_BYTES = 4 * 1024
+MAX_NATIVE_REFS = 64
+# Stored receipt states. ``applying`` exists only inside the transaction that records a new key.
+RECEIPT_APPLYING = "applying"
+RECEIPT_COMMITTED = "committed"
+RECEIPT_REJECTED = "rejected"
+RECEIPT_FENCED = "fenced"
+RECEIPT_FINAL = (RECEIPT_COMMITTED, RECEIPT_REJECTED)
+# Answer-only states: no receipt is visible (lookup) or the key was held too long (fence).
+OUTCOME_NOT_FOUND = "not_found"
+FENCE_IN_PROGRESS = "in_progress"
+# Site configuration keys that must both be truthy before the synthetic test operation exists.
+SYNTHETIC_COMMANDS_CONFIG = ("allow_tests", "neuradix_enable_synthetic_commands")
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 200

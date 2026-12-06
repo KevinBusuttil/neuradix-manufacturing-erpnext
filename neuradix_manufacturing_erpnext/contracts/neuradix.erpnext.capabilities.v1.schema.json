@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/neuradix.erpnext.capabilities.v1.schema.json",
   "title": "Companion capability profile",
-  "description": "Declared companion operations and read-contract identifiers.",
+  "description": "Declared companion operations, read-contract identifiers and command contract.",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "commands",
     "contract_version",
     "limits",
     "maturity",
@@ -22,7 +23,7 @@
       "const": "neuradix.erpnext.capabilities.v1"
     },
     "contract_version": {
-      "const": "0.3.0-draft"
+      "const": "0.4.0-draft"
     },
     "maturity": {
       "enum": [
@@ -56,7 +57,7 @@
           "const": false
         },
         "discover_command_outcome": {
-          "const": false
+          "const": true
         }
       }
     },
@@ -77,6 +78,59 @@
         },
         "work_order_deletion_page": {
           "const": "neuradix.erpnext.work_order_deletion_page.v1"
+        }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_types",
+        "fence_schema",
+        "hash",
+        "key_scope",
+        "outcome_schema",
+        "request_schema",
+        "result_schema"
+      ],
+      "properties": {
+        "request_schema": {
+          "const": "neuradix.erpnext.command_request.v1"
+        },
+        "result_schema": {
+          "const": "neuradix.erpnext.command_result.v1"
+        },
+        "outcome_schema": {
+          "const": "neuradix.erpnext.command_outcome.v1"
+        },
+        "fence_schema": {
+          "const": "neuradix.erpnext.fence_result.v1"
+        },
+        "key_scope": {
+          "const": "erp_instance"
+        },
+        "hash": {
+          "const": "sha256-canonical-v1"
+        },
+        "command_types": {
+          "type": "array",
+          "description": "Executable (command_type, payload_schema) pairs, each once, sorted by command_type then payload_schema; empty in production until EN-03.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "command_type",
+              "payload_schema"
+            ],
+            "properties": {
+              "command_type": {
+                "$ref": "#/$defs/command_type"
+              },
+              "payload_schema": {
+                "$ref": "#/$defs/payload_schema"
+              }
+            }
+          }
         }
       }
     },
@@ -133,6 +187,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "command_access",
             "sites",
             "user"
           ],
@@ -146,6 +201,10 @@
               "items": {
                 "$ref": "#/$defs/site"
               }
+            },
+            "command_access": {
+              "type": "boolean",
+              "description": "The principal holds the Operator role."
             }
           }
         },
@@ -159,10 +218,18 @@
     }
   },
   "$defs": {
+    "command_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z][a-z0-9_]{0,39}){1,4}$"
+    },
     "doc_name": {
       "type": "string",
       "minLength": 1,
       "maxLength": 140
+    },
+    "payload_schema": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z][a-z0-9_]{0,39}){1,4}\\.v[1-9][0-9]{0,3}$"
     },
     "site": {
       "type": "object",

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/neuradix.erpnext.command_request.v1.schema.json",
+  "title": "Companion command request",
+  "description": "The `command` member of a submit_command JSON body. Unknown members are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "command_type",
+    "contract_version",
+    "generation",
+    "key",
+    "origin",
+    "payload",
+    "payload_hash",
+    "payload_schema",
+    "schema",
+    "site"
+  ],
+  "properties": {
+    "schema": {
+      "const": "neuradix.erpnext.command_request.v1"
+    },
+    "contract_version": {
+      "const": "0.4.0-draft"
+    },
+    "key": {
+      "$ref": "#/$defs/command_key"
+    },
+    "generation": {
+      "$ref": "#/$defs/generation"
+    },
+    "site": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$"
+    },
+    "command_type": {
+      "$ref": "#/$defs/command_type"
+    },
+    "payload_schema": {
+      "$ref": "#/$defs/payload_schema"
+    },
+    "payload": {
+      "type": "object",
+      "description": "Canonical subset only: integers within 2^53-1 (no fractions or exponents), nesting at most 128 levels, at most 16 KiB canonical."
+    },
+    "origin": {
+      "$ref": "#/$defs/origin"
+    },
+    "payload_hash": {
+      "$ref": "#/$defs/payload_hash"
+    }
+  },
+  "$defs": {
+    "command_key": {
+      "$ref": "#/$defs/uuid",
+      "description": "Command key: Manufacturing's outbox message_id. One receipt per key per ERP instance."
+    },
+    "command_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z][a-z0-9_]{0,39}){1,4}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Manufacturing's delivery lease generation, the fencing token."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_id",
+        "correlation_id",
+        "receipt_id",
+        "submitted_by"
+      ],
+      "properties": {
+        "command_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "receipt_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "submitted_by": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "payload_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "sha256-canonical-v1 of {command_type, origin, payload, payload_schema, site}; recomputed by the server."
+    },
+    "payload_schema": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z][a-z0-9_]{0,39}){1,4}\\.v[1-9][0-9]{0,3}$"
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      },
+      "description": "Lowercase hyphenated UUID; the nil UUID is refused."
+    }
+  }
+}
