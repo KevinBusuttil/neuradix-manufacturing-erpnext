@@ -1,38 +1,39 @@
 # Current status and compatibility
 
-Updated: **5 December 2026**. Merged executable baseline `550f250` (PR #4, 30 November 2026;
-post-merge CI run 46370202590 passed): EN-01 scoped identity and read-only Work Order API on
+Updated: **6 December 2026**. Merged executable baseline `fb226ff` (PR #5, 6 December 2026;
+post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
+EN-02 durable command receipts and outcome discovery (selected 5 December 2026), on
 **ERPNext v16 only** (Kevin's explicit decision of 29 November 2026; see the
 [plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
-contract `0.3.0-draft`, **development** maturity, evidence below. Current task: EN-02 receipts and
-outcome discovery (selected 5 December 2026), **implemented on the task branch with wire contract
-`0.4.0-draft`, reviewed, passing CI and in draft PR #5, not merged** (evidence below). Not connector certification
+contract `0.4.0-draft`, **development** maturity, evidence below. The previous baseline was
+`550f250` (PR #4, 30 November 2026; post-merge CI run 46370202590 passed), contract `0.3.0-draft`.
+The next increment is Kevin's selection. Not connector certification
 (EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
 this companion the ERP-side part of an independent Manufacturing product's ERPNext connector.
 The planned shared Rust interface lives in Manufacturing. The current implementation remains
 ERPNext-only. Manufacturing's bounded **MF-02C** neutral connector/read boundary merged together
-with this v16 move (Manufacturing PR #11). EN-02 is the current task, coordinated with
-Manufacturing's MF-02 increment 6; the production intent's business policies stay pending. No other real ERP connector is implemented
+with this v16 move (Manufacturing PR #11). EN-02 merged together with
+Manufacturing's MF-02 increment 6 (this repository's PR #5, then Manufacturing PR #12); the production intent's business policies stay pending. No other real ERP connector is implemented
 or certified by this decision.
 
 | Area | Status |
 |---|---|
 | Installable Python/Frappe app metadata | Implemented |
 | Target ERP | Frappe/ERPNext v16 only (qualified pair v16.61.0 / v16.61.0, merged in PR #4); v15 no longer supported |
-| Capability metadata endpoint | Implemented; contract 0.3.0-draft (merged in PR #4); 0.4.0-draft on the EN-02 branch adds `commands`, `principal.command_access` and `discover_command_outcome: true`; Guest and non-principals denied |
+| Capability metadata endpoint | Implemented; contract 0.3.0-draft (merged in PR #4); 0.4.0-draft (EN-02, merged in PR #5) adds `commands`, `principal.command_access` and `discover_command_outcome: true`; Guest and non-principals denied |
 | Scoped integration identity | Implemented: `Neuradix Integration Reader` role (Work Order read only), principal and Manufacturing Site records, server-side scope |
 | Work Order list/detail and deletion markers | Implemented read-only; submitted and cancelled orders; keyset pagination; exact decimals |
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
-| Durable transactional command receipts | EN-02 implemented on the task branch (reviewed, CI passing, draft PR #5, not merged): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
+| Durable transactional command receipts | Implemented (EN-02, merged in PR #5): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
 | ERPNext stock/production posting | Planned EN-03; disabled (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
 
-## EN-02 evidence (task branch, 5 December 2026; reviewed and passing CI, not merged)
+## EN-02 evidence (merged in PR #5, 6 December 2026)
 
 Executed in a cloud workspace on the local disposable bench of the EN-01 v16 record: Frappe
 v16.61.0 (`8b19f8c`), ERPNext v16.61.0 (`d770a3a`), Python 3.14.6, MariaDB 10.11.14, Redis 7.0.15,
@@ -93,7 +94,8 @@ CI=1 NEURADIX_CONTRACT_CAPTURE_DIR=<dir> bench --site test.localhost run-tests -
 - **GitHub CI** (MariaDB 11.8, a fresh site with `allow_tests` and
   `neuradix_enable_synthetic_commands`, the full real-site suite and the package job): passed on
   `e6b198c` (runs 47506540900, 47506544099) and on the review-fix head `fdb2e5a` (runs
-  47509553098, 47509559760). The READ COMMITTED isolation of the command methods therefore also
+  47509553098, 47509559760), on the final head `0e35f73` (runs 47510165373, 47510168316) and, after
+  the merge on 6 December 2026, on `main` at `fb226ff` (run 47705296561). The READ COMMITTED isolation of the command methods therefore also
   holds on MariaDB 11.8 with `innodb_snapshot_isolation`.
 - **Review:** a multi-agent adversarial review of the EN-02 diff (atomicity, contract, security,
   tests) reported 9 findings; one was confirmed and fixed in `fdb2e5a`: the synthetic operation
@@ -106,7 +108,8 @@ CI=1 NEURADIX_CONTRACT_CAPTURE_DIR=<dir> bench --site test.localhost run-tests -
   Frappe's webhook queue, which the first posting operation must handle. The capabilities schema
   now describes `command_types` as unique pairs sorted by the pair, as implemented. After the fix:
   real-site suite 107 tests OK, ruff, schema check and 41 unit tests clean.
-- **Manufacturing consumer** (Manufacturing PR #12, vendored contract at `fdb2e5a`): its ERPNext
+- **Manufacturing consumer** (Manufacturing PR #12, merged after this one at `6b8a441`; vendored
+  contract at `fdb2e5a`): its ERPNext
   client and adapter decode every observed fixture and refuse the negative fixtures; its live tests
   against this companion on the same local v16 bench pass: discovery and fencing through the
   site's binding, and end-to-end delivery by Manufacturing's real outbox worker of the synthetic
@@ -226,9 +229,9 @@ pinned in CI (Python 3.14, Node 24, MariaDB 11.8, Redis 7). v15 is no longer sup
 package dependency ranges are `>=16.0.0,<17.0.0`, which permit development installation on other
 v16 releases without certifying them.
 
-Contract 0.4.0-draft (EN-02 branch) replaces 0.3.0-draft: command methods, the Operator role, four
+Contract 0.4.0-draft (EN-02, merged in PR #5) replaces 0.3.0-draft: command methods, the Operator role, four
 command schemas and the capability additions; read payloads change only in `contract_version`.
-Manufacturing must move to it in the same coordinated increment.
+Manufacturing moved to it in the same coordinated increment (Manufacturing PR #12).
 
 Contract 0.3.0-draft replaces 0.2.0-draft: `target_erpnext_major` is 16 and the observed
 examples come from v16; shapes, value formats and error statuses are unchanged. Manufacturing's
