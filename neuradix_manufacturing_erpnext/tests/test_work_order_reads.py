@@ -8,12 +8,17 @@ import frappe
 from frappe.utils import get_system_timezone
 
 from neuradix_manufacturing_erpnext.api import v1
+from neuradix_manufacturing_erpnext.integration import fingerprint as fp
 from neuradix_manufacturing_erpnext.integration.constants import (
+    SCHEMA_CAPABILITIES,
     SCHEMA_WORK_ORDER_DELETION_PAGE,
     SCHEMA_WORK_ORDER_DETAIL,
     SCHEMA_WORK_ORDER_PAGE,
 )
-from neuradix_manufacturing_erpnext.integration.work_orders import ContractDataError
+from neuradix_manufacturing_erpnext.integration.work_orders import (
+    ContractDataError,
+    reads_share_one_snapshot,
+)
 from neuradix_manufacturing_erpnext.tests import fixtures as fx
 from neuradix_manufacturing_erpnext.tests.base import RealSiteTestCase
 
@@ -146,6 +151,323 @@ class TestWorkOrderDtos(RealSiteTestCase):
         self.assertEqual(
             {row["item_code"] for row in new["required_items"]}, {fx.RM_ITEM, fx.RM_ITEM_2}
         )
+
+
+class TestOutputRecordingFacts(RealSiteTestCase):
+    """Detail members EN-03 needs (ADR-0010): fingerprint, loss, basis, item and plan row."""
+
+    def detail(self, order):
+        with self.set_user(fx.USER_A1):
+            payload = v1.work_order(site=fx.SITE_A1, name=order)
+        self.assert_contract(payload, SCHEMA_WORK_ORDER_DETAIL)
+        return payload["work_order"]
+
+    def set_manufacturing_setting(self, field, value):
+        frappe.db.set_single_value("Manufacturing Settings", field, value)
+        self.addCleanup(frappe.clear_document_cache, "Manufacturing Settings")
+
+    def test_fingerprint_and_facts_of_a_plain_order(self):
+        order = fx.make_work_order(fx.SITE_A1, qty="12.5")
+        order.reload()
+        wo = self.detail(order.name)
+        expected = fp.fingerprint(
+            {
+                "name": order.name,
+                "creation": order.creation.strftime("%Y-%m-%d %H:%M:%S.%f"),
+                "company": order.company,
+                "production_item": order.production_item,
+                "bom_no": order.bom_no,
+                "use_multi_level_bom": bool(order.use_multi_level_bom),
+                "qty": "12.5",
+                "stock_uom": order.stock_uom,
+                "source_warehouse": order.source_warehouse,
+                "wip_warehouse": order.wip_warehouse,
+                "fg_warehouse": order.fg_warehouse,
+                "scrap_warehouse": order.scrap_warehouse or None,
+                "from_wip_warehouse": False,
+                "skip_transfer": False,
+                "transfer_material_against": "Work Order",
+                "track_semi_finished_goods": False,
+                "has_batch_no": False,
+                "has_serial_no": False,
+            }
+        )
+        self.assertEqual(wo["fingerprint"], expected)
+        self.assertEqual(wo["created_at"], erp_instant(order.creation))
+        self.assertFalse(wo["from_wip_warehouse"])
+        self.assertFalse(wo["track_semi_finished_goods"])
+        self.assertEqual(wo["backflush_basis"], "bom")
+        self.assertEqual(wo["bom_process_loss_percentage"], "0")
+        self.assertFalse(wo["stock_uom_whole_number"])
+        self.assertEqual(
+            wo["item_settings"],
+            {
+                "has_batch_no": False,
+                "has_serial_no": False,
+                "create_new_batch": False,
+                "has_expiry_date": False,
+                "shelf_life_in_days": 0,
+            },
+        )
+        self.assertIsNone(wo["plan_row"])
+
+    def test_fingerprint_ignores_counters_and_status_but_not_identity(self):
+        order = fx.make_work_order(fx.SITE_A1)
+        before = self.detail(order.name)
+        frappe.db.sql(
+            "update `tabWork Order` set produced_qty = 3, process_loss_qty = 1 where name = %s",
+            order.name,
+        )
+        fx.stop(order.name)
+        after = self.detail(order.name)
+        self.assertNotEqual(after["version"], before["version"])
+        self.assertEqual(after["status"], "stopped")
+        self.assertEqual(after["fingerprint"], before["fingerprint"])
+        for column, value in (
+            ("creation", "2001-01-01 00:00:00.000001"),  # a reused name: another creation
+            ("fg_warehouse", fx.site_warehouse(fx.SITE_A1, fx.WIP)),
+            ("qty", "12.500000001"),
+            ("skip_transfer", 1),
+        ):
+            with self.subTest(column=column):
+                original = frappe.db.get_value("Work Order", order.name, column)
+                frappe.db.sql(
+                    f"update `tabWork Order` set `{column}` = %s where name = %s",
+                    (value, order.name),
+                )
+                self.assertNotEqual(self.detail(order.name)["fingerprint"], before["fingerprint"])
+                frappe.db.sql(
+                    f"update `tabWork Order` set `{column}` = %s where name = %s",
+                    (original, order.name),
+                )
+                self.assertEqual(self.detail(order.name)["fingerprint"], after["fingerprint"])
+
+    def test_bom_loss_and_backflush_basis_follow_the_bom_then_the_site(self):
+        order = fx.make_work_order(fx.SITE_A1)
+        self.set_manufacturing_setting(
+            "backflush_raw_materials_based_on", "Material Transferred for Manufacture"
+        )
+        self.assertEqual(self.detail(order.name)["backflush_basis"], "material_transferred")
+        frappe.db.sql(
+            "update `tabBOM` set backflush_based_on = 'BOM', process_loss_percentage = 2.5 "
+            "where name = %s",
+            order.bom_no,
+        )
+        wo = self.detail(order.name)
+        self.assertEqual(wo["backflush_basis"], "bom")
+        self.assertEqual(wo["bom_process_loss_percentage"], "2.5")
+
+    def test_item_settings_are_read_live_beside_the_orders_own_flags(self):
+        order = fx.make_work_order(fx.SITE_A1)
+        frappe.db.sql(
+            "update `tabItem` set has_batch_no = 1, create_new_batch = 1, has_expiry_date = 1, "
+            "shelf_life_in_days = 30 where name = %s",
+            fx.FG_ITEM,
+        )
+        frappe.db.sql("update `tabUOM` set must_be_whole_number = 1 where name = %s", fx.UOM)
+        wo = self.detail(order.name)
+        self.assertFalse(wo["has_batch_no"], "the order keeps the flag it was made with")
+        self.assertEqual(
+            wo["item_settings"],
+            {
+                "has_batch_no": True,
+                "has_serial_no": False,
+                "create_new_batch": True,
+                "has_expiry_date": True,
+                "shelf_life_in_days": 30,
+            },
+        )
+        self.assertTrue(wo["stock_uom_whole_number"])
+
+    def test_plan_row_headroom_counts_the_rows_other_orders(self):
+        _plan, row, (first, second) = fx.make_plan_orders(fx.SITE_A1, "10", ("6", "4"))
+        wo = self.detail(first.name)
+        self.assertEqual(
+            wo["plan_row"],
+            {
+                "row_type": "production_plan_item",
+                "row": row,
+                "planned": "10",
+                "process_loss_percentage": "0",
+                "maximum_for_order": "6",
+                "remaining": "6",
+            },
+        )
+        self.assertEqual(self.detail(second.name)["plan_row"]["maximum_for_order"], "4")
+        self.set_manufacturing_setting("overproduction_percentage_for_work_order", 10)
+        frappe.db.sql("update `tabWork Order` set produced_qty = 2 where name = %s", first.name)
+        plan_row = self.detail(first.name)["plan_row"]
+        self.assertEqual((plan_row["maximum_for_order"], plan_row["remaining"]), ("7", "5"))
+        frappe.db.sql(
+            "update `tabWork Order` set production_plan_item = NULL where name = %s", first.name
+        )
+        self.assertEqual(
+            self.detail(first.name)["plan_row"],
+            {
+                "row_type": None,
+                "row": None,
+                "planned": None,
+                "process_loss_percentage": None,
+                "maximum_for_order": "0",
+                "remaining": "0",
+            },
+        )
+
+    def withheld(self, row, row_type="production_plan_item"):
+        return {
+            "row_type": row_type,
+            "row": row,
+            "planned": None,
+            "process_loss_percentage": None,
+            "maximum_for_order": None,
+            "remaining": None,
+        }
+
+    def test_plan_row_quantities_are_withheld_while_another_site_shares_the_row(self):
+        # ERPNext counts every order on the row, whatever its Company or warehouses: the row's
+        # quantities would disclose the other site's order.
+        plan, row, (first,) = fx.make_plan_orders(fx.SITE_A1, "10", ("6",))
+        self.assertEqual(self.detail(first.name)["plan_row"]["maximum_for_order"], "10")
+        other = fx.make_work_order(
+            fx.SITE_A2, qty="4", submit=False, production_plan=plan.name, production_plan_item=row
+        )
+        self.assertEqual(self.detail(first.name)["plan_row"], self.withheld(row), "draft")
+        other.submit()
+        self.assertEqual(self.detail(first.name)["plan_row"], self.withheld(row), "submitted")
+        other.cancel()
+        plan_row = self.detail(first.name)["plan_row"]
+        self.assertEqual((plan_row["maximum_for_order"], plan_row["remaining"]), ("10", "10"))
+        # An order spanning two sites belongs to neither: it is outside this one too.
+        spanning = fx.make_work_order(
+            fx.SITE_A1, qty="2", submit=False, production_plan=plan.name, production_plan_item=row
+        )
+        frappe.db.sql(
+            "update `tabWork Order` set wip_warehouse = %s where name = %s",
+            (fx.site_warehouse(fx.SITE_A2, fx.WIP), spanning.name),
+        )
+        self.assertEqual(self.detail(first.name)["plan_row"], self.withheld(row), "spanning")
+
+    def test_plan_row_quantities_are_withheld_for_another_companys_plan(self):
+        # Only a script or the API can point an order at another Company's plan.
+        plan, row, _orders = fx.make_plan_orders(fx.SITE_B1, "10", ())
+        order = fx.make_work_order(fx.SITE_A1, qty="5")
+        frappe.db.sql(
+            "update `tabWork Order` set production_plan = %s, production_plan_item = %s "
+            "where name = %s",
+            (plan.name, row, order.name),
+        )
+        # Only the plan's Company differs: the row names this site's warehouse.
+        frappe.db.sql(
+            "update `tabProduction Plan Item` set warehouse = %s where name = %s",
+            (fx.site_warehouse(fx.SITE_A1, fx.FG), row),
+        )
+        self.assertEqual(self.detail(order.name)["plan_row"], self.withheld(row))
+
+    def test_plan_row_quantities_are_withheld_when_the_row_names_another_sites_warehouse(self):
+        # A plan row for another site's warehouse discloses that site's planned quantity.
+        _plan, row, (order,) = fx.make_plan_orders(fx.SITE_A1, "10", ("6",))
+        for warehouse, known in ((fx.site_warehouse(fx.SITE_A2, fx.FG), False), (None, True)):
+            with self.subTest(warehouse=warehouse):
+                frappe.db.sql(
+                    "update `tabProduction Plan Item` set warehouse = %s where name = %s",
+                    (warehouse, row),
+                )
+                plan_row = self.detail(order.name)["plan_row"]
+                if known:
+                    self.assertEqual(plan_row["planned"], "10")  # a row without one names no site
+                else:
+                    self.assertEqual(plan_row, self.withheld(row))
+
+    def test_sub_assembly_row_quantities_are_withheld_while_another_site_shares_the_row(self):
+        company, _plant = fx.SITES[fx.SITE_A1]
+        plan = frappe.get_doc(
+            {
+                "doctype": "Production Plan",
+                "company": company.name,
+                "get_items_from": "",
+                "posting_date": frappe.utils.nowdate(),
+            }
+        )
+        warehouse = fx.site_warehouse(fx.SITE_A1, fx.FG)
+        bom = fx.boms(company)[0]
+        plan.append(
+            "po_items",
+            {
+                "item_code": fx.FG_ITEM,
+                "bom_no": bom,
+                "planned_qty": 10,
+                "warehouse": warehouse,
+                "stock_uom": fx.UOM,
+            },
+        )
+        plan.append(
+            "sub_assembly_items",
+            {
+                "production_item": fx.FG_ITEM,
+                "bom_no": bom,
+                "qty": 10,
+                "fg_warehouse": warehouse,
+                "stock_uom": fx.UOM,
+                "schedule_date": frappe.utils.nowdate(),
+            },
+        )
+        plan.insert()
+        row = plan.sub_assembly_items[0].name
+        point = (
+            "update `tabWork Order` set production_plan = %s, "
+            "production_plan_sub_assembly_item = %s where name = %s"
+        )
+        order = fx.make_work_order(fx.SITE_A1, qty="4")
+        frappe.db.sql(point, (plan.name, row, order.name))
+        plan_row = self.detail(order.name)["plan_row"]
+        self.assertEqual(
+            (plan_row["row_type"], plan_row["row"], plan_row["planned"]),
+            ("sub_assembly_item", row, "10"),
+        )
+        other = fx.make_work_order(fx.SITE_A2, qty="3", submit=False)
+        frappe.db.sql(point, (plan.name, row, other.name))
+        self.assertEqual(
+            self.detail(order.name)["plan_row"], self.withheld(row, "sub_assembly_item")
+        )
+
+    def test_plan_row_quantities_need_one_read_snapshot(self):
+        _plan, row, (order,) = fx.make_plan_orders(fx.SITE_A1, "10", ("6",))
+        self.assertEqual(self.detail(order.name)["plan_row"]["planned"], "10")
+        frappe.db.sql("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        try:
+            self.assertEqual(self.detail(order.name)["plan_row"], self.withheld(row))
+        finally:
+            frappe.db.sql("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        self.assertEqual(self.detail(order.name)["plan_row"]["planned"], "10")
+        for settings, one in (
+            ({"autocommit": "OFF", "tx_isolation": "REPEATABLE-READ"}, True),
+            ({"autocommit": "OFF", "transaction_isolation": "SERIALIZABLE"}, True),
+            ({"autocommit": "ON", "tx_isolation": "REPEATABLE-READ"}, False),
+            ({"autocommit": "OFF", "tx_isolation": "READ-COMMITTED"}, False),
+            ({"autocommit": "OFF", "tx_isolation": "READ-UNCOMMITTED"}, False),
+            ({"autocommit": "OFF"}, False),
+            ({"tx_isolation": "REPEATABLE-READ"}, False),
+        ):
+            with self.subTest(settings=settings):
+                self.assertIs(reads_share_one_snapshot(settings), one)
+
+    def test_capabilities_report_an_odd_allowance_without_failing(self):
+        def allowance():
+            with self.set_user(fx.USER_A1):
+                payload = v1.capabilities()
+            self.assert_contract(payload, SCHEMA_CAPABILITIES)
+            return payload["erp_settings"]["overproduction_allowance_percentage"]
+
+        for stored, reported in (
+            (100 / 3, "33.333333333"),  # stored as given: 33.333333333333336
+            (12.5, "12.5"),
+            (-5, None),  # the ERP form accepts a negative percentage
+            (10**12, None),
+            (0, "0"),
+        ):
+            with self.subTest(stored=stored):
+                self.set_manufacturing_setting("overproduction_percentage_for_work_order", stored)
+                self.assertEqual(allowance(), reported)
 
 
 class TestPagination(RealSiteTestCase):

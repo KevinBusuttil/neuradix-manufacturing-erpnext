@@ -324,6 +324,38 @@ def make_work_order(site_id, qty="12.5", bom_index=1, submit=True, skip_transfer
     return wo
 
 
+def make_plan_orders(site_id, planned="10", quantities=("6", "4")):
+    """A submitted Production Plan with one row for the test item and submitted orders on it."""
+    company, _plant = SITES[site_id]
+    plan = frappe.get_doc(
+        {
+            "doctype": "Production Plan",
+            "company": company.name,
+            "get_items_from": "",
+            "posting_date": now_datetime().date(),
+        }
+    )
+    plan.append(
+        "po_items",
+        {
+            "item_code": FG_ITEM,
+            "bom_no": boms(company)[0],
+            "planned_qty": flt(planned),
+            "warehouse": site_warehouse(site_id, FG),
+            "planned_start_date": now_datetime(),
+            "stock_uom": UOM,
+        },
+    )
+    plan.insert()
+    plan.submit()
+    row = plan.po_items[0].name
+    orders = [
+        make_work_order(site_id, qty=qty, production_plan=plan.name, production_plan_item=row)
+        for qty in quantities
+    ]
+    return plan, row, orders
+
+
 def make_work_order_ref(site_id, qty="12.5", **extra):
     """``bench execute`` entry point (Manufacturing's live tests): create an order, return its name.
 

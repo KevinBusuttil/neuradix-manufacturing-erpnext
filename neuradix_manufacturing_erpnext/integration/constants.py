@@ -1,6 +1,6 @@
 """Contract identifiers and fixed limits shared by the endpoints and dependency-free tests."""
 
-CONTRACT_VERSION = "0.4.0-draft"
+CONTRACT_VERSION = "0.5.0-draft"
 
 INTEGRATION_ROLE = "Neuradix Integration Reader"
 # Optional second role of a principal: submit, fence and look up command receipts (EN-02).
@@ -25,6 +25,36 @@ SCHEMA_COMMAND_REQUEST = "neuradix.erpnext.command_request.v1"
 SCHEMA_COMMAND_RESULT = "neuradix.erpnext.command_result.v1"
 SCHEMA_COMMAND_OUTCOME = "neuradix.erpnext.command_outcome.v1"
 SCHEMA_FENCE_RESULT = "neuradix.erpnext.fence_result.v1"
+SCHEMA_PRODUCTION_OUTPUT = "neuradix.erpnext.production_output.v1"
+
+# EN-03: record finished output against a released Work Order (ADR-0010). The command type is
+# part of the contract from 0.5.0-draft; no operation executes it before EN-03's posting increment.
+OUTPUT_COMMAND_TYPE = "neuradix.erpnext.record_production_output"
+OUTPUT_PAYLOAD_SCHEMA = "neuradix.erpnext.record_production_output.v1"
+# Stable rejection codes of the output command (ADR-0010 O1-O9, S1-S7).
+OUTPUT_REJECTION_CODES = (
+    "batch_conflict",
+    "erp_validation",
+    "exceeds_transferred",
+    "insufficient_material",
+    "intent_expired",
+    "location_mismatch",
+    "loss_mismatch",
+    "lot_expired",
+    "lot_policy_mismatch",
+    "order_cancelled",
+    "order_changed",
+    "order_closed",
+    "order_not_found",
+    "order_stopped",
+    "over_tolerance",
+    "period_closed",
+    "precision_exceeded",
+    "unit_mismatch",
+    "unsupported_order",
+)
+# Work Order fingerprint (ADR-0010 O6): form identifier, the prefix of every fingerprint.
+FINGERPRINT_FORM = "wo1"
 
 # Command receipts (EN-02). One receipt per command key per ERP instance (Frappe site).
 COMMAND_KEY_SCOPE = "erp_instance"

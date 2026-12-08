@@ -242,7 +242,7 @@ class TestOperationRegistry(RealSiteTestCase):
         key = new_key()
         command = {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.4.0-draft",
+            "contract_version": "0.5.0-draft",
             "key": key,
             "generation": 1,
             "site": fx.SITE_A1,

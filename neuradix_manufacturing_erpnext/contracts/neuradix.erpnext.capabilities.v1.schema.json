@@ -8,6 +8,7 @@
   "required": [
     "commands",
     "contract_version",
+    "erp_settings",
     "limits",
     "maturity",
     "operations",
@@ -23,7 +24,7 @@
       "const": "neuradix.erpnext.capabilities.v1"
     },
     "contract_version": {
-      "const": "0.4.0-draft"
+      "const": "0.5.0-draft"
     },
     "maturity": {
       "enum": [
@@ -90,6 +91,7 @@
         "hash",
         "key_scope",
         "outcome_schema",
+        "production_output_schema",
         "request_schema",
         "result_schema"
       ],
@@ -105,6 +107,9 @@
         },
         "fence_schema": {
           "const": "neuradix.erpnext.fence_result.v1"
+        },
+        "production_output_schema": {
+          "const": "neuradix.erpnext.production_output.v1"
         },
         "key_scope": {
           "const": "erp_instance"
@@ -188,6 +193,7 @@
           "additionalProperties": false,
           "required": [
             "command_access",
+            "posting_access",
             "sites",
             "user"
           ],
@@ -205,6 +211,10 @@
             "command_access": {
               "type": "boolean",
               "description": "The principal holds the Operator role."
+            },
+            "posting_access": {
+              "type": "boolean",
+              "description": "The principal holds the posting role (EN-03); never true before the posting operation exists."
             }
           }
         },
@@ -213,14 +223,64 @@
         }
       ]
     },
+    "erp_settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backflush_basis",
+        "order_created_batches",
+        "overproduction_allowance_percentage",
+        "quantity_precision"
+      ],
+      "properties": {
+        "overproduction_allowance_percentage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal",
+              "description": "Manufacturing Settings overproduction_percentage_for_work_order (empty is 0), truncated toward zero to 9 fraction digits so it is never more permissive than the ERP's value. Null when the stored value cannot be expressed (negative, 10^12 or more, or not a number): make no advisory check from it; the ERP's check at posting decides."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quantity_precision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9,
+          "description": "Fewest fraction digits kept by the Stock Entry quantities an output posting writes (ADR-0010 O1)."
+        },
+        "backflush_basis": {
+          "$ref": "#/$defs/backflush_basis",
+          "description": "The site default; a BOM can override it (see the order detail's backflush_basis)."
+        },
+        "order_created_batches": {
+          "type": "boolean",
+          "description": "make_serial_no_batch_from_work_order (ADR-0010 O4 route 2)."
+        }
+      }
+    },
     "source": {
       "$ref": "#/$defs/source"
     }
   },
   "$defs": {
+    "backflush_basis": {
+      "enum": [
+        "bom",
+        "material_transferred",
+        "unknown"
+      ],
+      "description": "How a Manufacture entry consumes material: bom (the BOM's share) or material_transferred (what was transferred for manufacture); unknown for a value the contract does not know."
+    },
     "command_type": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z][a-z0-9_]{0,39}){1,4}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,11})(\\.[0-9]{0,8}[1-9])?$",
+      "description": "Exact non-negative decimal from a DECIMAL(21,9) column, as a string."
     },
     "doc_name": {
       "type": "string",

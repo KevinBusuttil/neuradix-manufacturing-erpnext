@@ -12,17 +12,21 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     SCHEMA_COMMAND_REQUEST,
     SCHEMA_COMMAND_RESULT,
     SCHEMA_FENCE_RESULT,
+    SCHEMA_PRODUCTION_OUTPUT,
     SCHEMA_WORK_ORDER_DELETION_PAGE,
     SCHEMA_WORK_ORDER_DETAIL,
     SCHEMA_WORK_ORDER_PAGE,
 )
 
 
-def describe_capabilities(principal=None, instance="", erp_time_zone="", command_types=()):
+def describe_capabilities(
+    principal=None, instance="", erp_time_zone="", command_types=(), erp_settings=None
+):
     """Scoped Work Order reads and command outcome discovery. Every posting operation is off.
 
     ``command_types`` lists the executable ``{command_type, payload_schema}`` pairs; production
-    sites have none until EN-03.
+    sites have none until EN-03. ``erp_settings`` are the site settings output recording depends
+    on (``integration.erp_settings.describe``).
     """
     return {
         "schema": SCHEMA_CAPABILITIES,
@@ -46,6 +50,7 @@ def describe_capabilities(principal=None, instance="", erp_time_zone="", command
             "result_schema": SCHEMA_COMMAND_RESULT,
             "outcome_schema": SCHEMA_COMMAND_OUTCOME,
             "fence_schema": SCHEMA_FENCE_RESULT,
+            "production_output_schema": SCHEMA_PRODUCTION_OUTPUT,
             "key_scope": COMMAND_KEY_SCOPE,
             "hash": COMMAND_HASH_ALGORITHM,
             "command_types": sorted(
@@ -61,5 +66,6 @@ def describe_capabilities(principal=None, instance="", erp_time_zone="", command
             "full_reconciliation_required": True,
         },
         "principal": principal,
+        "erp_settings": erp_settings,
         "source": {"system": "erpnext", "instance": instance, "erp_time_zone": erp_time_zone},
     }

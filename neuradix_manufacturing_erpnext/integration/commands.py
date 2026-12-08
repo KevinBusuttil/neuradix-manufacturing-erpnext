@@ -11,13 +11,20 @@ Transaction design (Frappe v16.61.0 on MariaDB; see docs/api-contract.md):
 * The receipt's primary key (``name`` = command key) is the claim. Inserting it makes a
   concurrent request for the same key wait for this transaction to commit or roll back.
 * The operation runs after the claim, under a savepoint. A durable rejection rolls back to the
-  savepoint and records a ``rejected`` receipt; any other failure rolls back everything.
+  savepoint and records a ``rejected`` receipt; any other failure rolls back everything. A
+  deadlock, lock wait timeout or snapshot conflict (Frappe maps MariaDB 1213 and 1020 to
+  ``QueryDeadlockError`` and 1205 to ``QueryTimeoutError``) before the commit is answered as
+  ``CommandRetryable``: the whole transaction, receipt included, is rolled back, so nothing is
+  recorded and the same request may be resent (EN-03; InnoDB itself undoes only the statement
+  after a lock wait timeout). A failure of the commit itself keeps the unknown-outcome answer.
 * The method commits explicitly. Frappe serializes the response before its own end-of-request
   commit, and in v16 a failing end-of-request commit (a ``before_commit`` callback raising) is
   not rolled back, leaving locks held until the connection closes. Committing here, and rolling
   back on any failure of that commit, makes receipt and effect commit or roll back together
   before the answer is built. If an ``after_commit`` callback fails once the data is committed,
-  the committed receipt is detected and returned; the failure is logged.
+  the committed receipt is detected and returned; the failure is logged. If that check itself
+  fails, or finds the receipt changed by another transaction since, the answer is
+  ``CommandOutcomeUnknown`` (500), never the callback's own error class.
 """
 
 import json
@@ -32,7 +39,9 @@ from neuradix_manufacturing_erpnext.integration import serialization as ser
 from neuradix_manufacturing_erpnext.integration.command_errors import (
     CommandKeyBusy,
     CommandKeyConflict,
+    CommandOutcomeUnknown,
     CommandRejected,
+    CommandRetryable,
 )
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
@@ -153,25 +162,44 @@ def _rollback_quietly():
         logger().warning("Could not roll back a failed command transaction", exc_info=True)
 
 
-def _commit(receipt):
-    """Commit receipt and effect together; on failure neither persists (see module docstring)."""
-    expected = (receipt.name, receipt.status, ser.erp_version(receipt.modified))
+def _state(receipt):
+    """A receipt's status and exact stored version, as compared after a failed commit."""
+    return receipt.status, ser.erp_version(receipt.modified)
+
+
+def _commit(receipt, before):
+    """Commit receipt and effect together; on failure neither persists (see module docstring).
+
+    ``before`` is the receipt's committed state as this transaction found it, or None for a key
+    it inserted. A commit that raised is checked by reading the receipt again: this
+    transaction's state means the SQL ``COMMIT`` succeeded and a later callback failed;
+    ``before`` means nothing was committed, and the error is the answer. Any other state was
+    written by another transaction since (a fenced key applied by a later generation, or a key
+    claimed by a concurrent request), so whether this commit took effect cannot be told: the
+    error, which could read as "nothing recorded" (a 417 or 403), is not answered.
+    """
+    expected = _state(receipt)
     try:
         frappe.db.commit()
-    except Exception:
+    except Exception as exc:
         try:
             _rollback()
-            stored = frappe.db.get_value(RECEIPT_DOCTYPE, receipt.name, ["status", "modified"])
+            row = frappe.db.get_value(RECEIPT_DOCTYPE, receipt.name, ["status", "modified"])
+            stored = (row[0], ser.erp_version(row[1])) if row else None
         except Exception:
-            stored = None
-        if stored and (receipt.name, stored[0], ser.erp_version(stored[1])) == expected:
+            # The SQL COMMIT may have succeeded (an after_commit callback can raise a 417 or 403,
+            # which reads as "nothing recorded"): with no way to check, the outcome is unknown.
+            raise CommandOutcomeUnknown() from exc
+        if stored == expected:
             logger().error(
                 "An after-commit callback failed after command %s committed",
                 receipt.name,
                 exc_info=True,
             )
             return
-        raise
+        if stored == before:
+            raise
+        raise CommandOutcomeUnknown() from exc
 
 
 # After-commit work queued by a rolled-back effect --------------------------------------------
@@ -370,7 +398,7 @@ def _submit(request, site, principal, operation, transaction):
     except KEY_WAIT_ERRORS as exc:
         raise CommandKeyBusy() from exc
     transaction.relax_lock_wait()
-    return _apply(receipt, request, site, principal, operation)
+    return _apply(receipt, request, site, principal, operation, None)
 
 
 def _submit_existing(request, site, principal, operation, transaction):
@@ -390,8 +418,9 @@ def _submit_existing(request, site, principal, operation, transaction):
     if decided is not None:
         return decided
     transaction.relax_lock_wait()
+    before = _state(receipt)
     receipt.update(_command_values(request))
-    return _apply(receipt, request, site, principal, operation)
+    return _apply(receipt, request, site, principal, operation, before)
 
 
 def _decide_existing(receipt, request, site):
@@ -410,7 +439,7 @@ def _decide_existing(receipt, request, site):
     raise CommandKeyBusy()
 
 
-def _apply(receipt, request, site, principal, operation):
+def _apply(receipt, request, site, principal, operation, before):
     context = operations.CommandContext(
         key=request.key,
         generation=request.generation,
@@ -420,6 +449,19 @@ def _apply(receipt, request, site, principal, operation):
         origin=dict(request.origin),
     )
     claimed_as = receipt.status
+    try:
+        _record(receipt, operation, context, claimed_as)
+    except KEY_WAIT_ERRORS as exc:
+        # command_transaction rolls the whole transaction back, receipt claim included. The
+        # effect's messages are not part of the answer.
+        frappe.clear_messages()
+        raise CommandRetryable() from exc
+    _commit(receipt, before)
+    return receipt.status, False, receipt
+
+
+def _record(receipt, operation, context, claimed_as):
+    """Run the effect under its savepoint and save the receipt's final state (not committed)."""
     frappe.db.savepoint(EFFECT_SAVEPOINT)
     snapshot = queued_work()
     try:
@@ -446,8 +488,6 @@ def _apply(receipt, request, site, principal, operation):
     receipt.flags.neuradix_command_write = True
     # applying -> final happens inside one transaction; only committed transitions get a Version.
     receipt.save(ignore_permissions=True, ignore_version=claimed_as == RECEIPT_APPLYING)
-    _commit(receipt)
-    return receipt.status, False, receipt
 
 
 # Fencing ------------------------------------------------------------------------------------
@@ -484,7 +524,7 @@ def _fence(key, generation, site, principal):
         _rollback()
         return FENCE_IN_PROGRESS, None
     else:
-        _commit(receipt)
+        _commit(receipt, None)
         return RECEIPT_FENCED, receipt
 
     stored = _read_receipt(key)
@@ -502,10 +542,11 @@ def _fence(key, generation, site, principal):
     decided = _decide_fence(receipt, generation, site)
     if decided is not None:
         return decided
+    before = _state(receipt)
     receipt.update({"fenced_through": generation, "fenced_by": principal.user, "fenced_at": now})
     receipt.flags.neuradix_command_write = True
     receipt.save(ignore_permissions=True, ignore_version=False)
-    _commit(receipt)
+    _commit(receipt, before)
     return RECEIPT_FENCED, receipt
 
 

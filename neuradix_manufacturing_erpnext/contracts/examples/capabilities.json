@@ -10,10 +10,17 @@
     "hash": "sha256-canonical-v1",
     "key_scope": "erp_instance",
     "outcome_schema": "neuradix.erpnext.command_outcome.v1",
+    "production_output_schema": "neuradix.erpnext.production_output.v1",
     "request_schema": "neuradix.erpnext.command_request.v1",
     "result_schema": "neuradix.erpnext.command_result.v1"
   },
-  "contract_version": "0.4.0-draft",
+  "contract_version": "0.5.0-draft",
+  "erp_settings": {
+    "backflush_basis": "bom",
+    "order_created_batches": false,
+    "overproduction_allowance_percentage": "0",
+    "quantity_precision": 3
+  },
   "limits": {
     "page_size_default": 50,
     "page_size_max": 200
@@ -28,6 +35,7 @@
   },
   "principal": {
     "command_access": false,
+    "posting_access": false,
     "sites": [
       {
         "company": "NX Test Alpha Manufacturing Ltd",

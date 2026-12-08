@@ -1,30 +1,30 @@
 {
-  "contract_version": "0.4.0-draft",
-  "generated_at": "2026-12-05T04:44:05.034947-05:00",
-  "key": "31b4da74-4727-4f14-b383-3507eb0b71af",
+  "contract_version": "0.5.0-draft",
+  "generated_at": "2026-12-08T06:14:21.191663-05:00",
+  "key": "04e72347-ccf8-4232-873a-90ed9d370b8c",
   "receipt": {
     "applied_generation": 1,
     "command_type": "neuradix.test.synthetic_effect",
     "fenced_through": null,
-    "key": "31b4da74-4727-4f14-b383-3507eb0b71af",
+    "key": "04e72347-ccf8-4232-873a-90ed9d370b8c",
     "native_refs": [
       {
         "doctype": "ToDo",
-        "name": "87h3itdr2u"
+        "name": "0c2oit6706"
       }
     ],
     "origin": {
-      "command_id": "7a746a77-6ec2-496e-9484-0c6a3b96c9f4",
-      "correlation_id": "63cccc8c-c3ef-44ec-ae22-28629f3c5a24",
-      "receipt_id": "86e7218c-19a8-4227-8889-4a607940cfe0",
-      "submitted_by": "a1137dec-f40c-4907-ba97-f02d2b716945"
+      "command_id": "636298cb-2237-4b67-90fa-a60e44124c01",
+      "correlation_id": "dca34d7f-4fb2-4f8c-8bc7-5fbfdf22c2db",
+      "receipt_id": "662e406b-cdec-4585-a7b5-b78dfd26683a",
+      "submitted_by": "190aa62c-6220-4147-a89f-0a5ff6a21683"
     },
-    "payload_hash": "sha256:0415db8a9eb13230882c1708336fa86bcaf1ac6306443d4472dd052d6a78c186",
+    "payload_hash": "sha256:dbc12cb6aba925e2d8cf3b20445aafb4a4ebc0017bb2b48ecfa0a0368eca4196",
     "payload_schema": "neuradix.test.synthetic_effect.v1",
-    "recorded_at": "2026-12-05T04:44:04.959648-05:00",
+    "recorded_at": "2026-12-08T06:14:21.081196-05:00",
     "rejection_code": null,
     "result": {
-      "todo": "87h3itdr2u"
+      "todo": "0c2oit6706"
     },
     "site_id": "NXT-A1",
     "status": "committed"

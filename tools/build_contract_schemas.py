@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-CONTRACT_VERSION = "0.4.0-draft"
+CONTRACT_VERSION = "0.5.0-draft"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "neuradix_manufacturing_erpnext" / "contracts"
 BASE_ID = "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/"
@@ -36,10 +36,46 @@ PAYLOAD_SCHEMA = "^" + COMMAND_TYPE_BODY + r"\.v[1-9][0-9]{0,3}$"
 PAYLOAD_HASH = r"^sha256:[0-9a-f]{64}$"
 REJECTION_CODE = r"^[a-z][a-z0-9_]{0,63}$"
 MAX_GENERATION = 2**53 - 1
+# EN-03 (ADR-0010); mirrors integration/constants.py and integration/fingerprint.py.
+POSITIVE_DECIMAL = r"^(0\.[0-9]{0,8}[1-9]|[1-9][0-9]{0,11}(\.[0-9]{0,8}[1-9])?)$"
+INSTANT = (
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+)
+FINGERPRINT = r"^wo1:[0-9a-f]{64}$"
+# A lot code: 1-140 characters, no control characters, no leading or trailing white space.
+LOT_CODE = r"^[^\s\x00-\x1f\x7f]([^\x00-\x1f\x7f]{0,138}[^\s\x00-\x1f\x7f])?$"
+OUTPUT_COMMAND_TYPE = "neuradix.erpnext.record_production_output"
+OUTPUT_PAYLOAD_SCHEMA = OUTPUT_COMMAND_TYPE + ".v1"
+OUTPUT_REJECTION_CODES = [
+    "batch_conflict",
+    "erp_validation",
+    "exceeds_transferred",
+    "insufficient_material",
+    "intent_expired",
+    "location_mismatch",
+    "loss_mismatch",
+    "lot_expired",
+    "lot_policy_mismatch",
+    "order_cancelled",
+    "order_changed",
+    "order_closed",
+    "order_not_found",
+    "order_stopped",
+    "over_tolerance",
+    "period_closed",
+    "precision_exceeded",
+    "unit_mismatch",
+    "unsupported_order",
+]
+BACKFLUSH_BASES = ["bom", "material_transferred", "unknown"]
+
+
+NULL = {"type": "null"}
 
 
 def nullable(schema):
-    return {"anyOf": [schema, {"type": "null"}]}
+    return {"anyOf": [schema, NULL]}
 
 
 def obj(properties, required=None):
@@ -64,6 +100,30 @@ DEFS = {
         "description": "ERP wall-clock time with the ERP system time zone offset (not site time).",
     },
     "erp_date": {"type": "string", "format": "date", "pattern": ERP_DATE},
+    "positive_decimal": {
+        "type": "string",
+        "pattern": POSITIVE_DECIMAL,
+        "description": "Exact decimal above zero, as a string; at most 12 integer and 9 fraction "
+        "digits, no trailing fraction zeros.",
+    },
+    "instant": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": INSTANT,
+        "description": "RFC 3339 time with an explicit offset (Z or +hh:mm).",
+    },
+    "order_fingerprint": {
+        "type": "string",
+        "pattern": FINGERPRINT,
+        "description": "Work Order fingerprint, form wo1 (ADR-0010 O6): opaque to consumers, "
+        "sent back unchanged as order_version.",
+    },
+    "backflush_basis": {
+        "enum": BACKFLUSH_BASES,
+        "description": "How a Manufacture entry consumes material: bom (the BOM's share) or "
+        "material_transferred (what was transferred for manufacture); unknown for a value the "
+        "contract does not know.",
+    },
     "doc_name": {"type": "string", "minLength": 1, "maxLength": 140},
     "version": {
         "type": "string",
@@ -187,8 +247,73 @@ DEFS = {
             "actual_end_at": nullable({"$ref": "#/$defs/erp_timestamp"}),
         }
     ),
+    "work_order_plan_row": {
+        "description": "The order's Production Plan row and its advisory headroom, computed "
+        "without locks; the ERP's check at posting is authoritative. Exactly one shape: no single "
+        "row (the order names no single row of its plan, so the ERP refuses posting: zero "
+        "headroom); withheld (the plan belongs to another Company, or another draft or submitted "
+        "order on the row lies outside the caller's site, so the row's quantities are not "
+        "reported and no advisory check is possible); or known.",
+        "oneOf": [
+            obj(
+                {
+                    "row_type": NULL,
+                    "row": NULL,
+                    "planned": NULL,
+                    "process_loss_percentage": NULL,
+                    "maximum_for_order": {"const": "0"},
+                    "remaining": {"const": "0"},
+                }
+            ),
+            obj(
+                {
+                    "row_type": {"$ref": "#/$defs/plan_row_type"},
+                    "row": {"$ref": "#/$defs/doc_name"},
+                    "planned": NULL,
+                    "process_loss_percentage": NULL,
+                    "maximum_for_order": NULL,
+                    "remaining": NULL,
+                }
+            ),
+            obj(
+                {
+                    "row_type": {"$ref": "#/$defs/plan_row_type"},
+                    "row": {"$ref": "#/$defs/doc_name"},
+                    "planned": {"$ref": "#/$defs/decimal"},
+                    "process_loss_percentage": {"$ref": "#/$defs/decimal"},
+                    "maximum_for_order": {"$ref": "#/$defs/decimal"},
+                    "remaining": {
+                        "$ref": "#/$defs/decimal",
+                        "description": "maximum_for_order less produced, at least 0.",
+                    },
+                }
+            ),
+        ],
+    },
+    "plan_row_type": {"enum": ["production_plan_item", "sub_assembly_item"]},
+    "work_order_item_settings": obj(
+        {
+            "has_batch_no": {"type": "boolean"},
+            "has_serial_no": {"type": "boolean"},
+            "create_new_batch": {"type": "boolean"},
+            "has_expiry_date": {"type": "boolean"},
+            "shelf_life_in_days": nullable({"type": "integer", "minimum": 0}),
+        }
+    ),
     "work_order_detail_extension": obj(
         {
+            "fingerprint": {"$ref": "#/$defs/order_fingerprint"},
+            "created_at": {"$ref": "#/$defs/erp_timestamp"},
+            "from_wip_warehouse": {"type": "boolean"},
+            "track_semi_finished_goods": {"type": "boolean"},
+            "backflush_basis": {"$ref": "#/$defs/backflush_basis"},
+            "bom_process_loss_percentage": {"$ref": "#/$defs/decimal"},
+            "stock_uom_whole_number": {"type": "boolean"},
+            "item_settings": {
+                "$ref": "#/$defs/work_order_item_settings",
+                "description": "The production item's live settings, read when the order is.",
+            },
+            "plan_row": nullable({"$ref": "#/$defs/work_order_plan_row"}),
             "use_multi_level_bom": {"type": "boolean"},
             "skip_transfer": {"type": "boolean"},
             "transfer_material_against": nullable({"enum": ["work_order", "job_card"]}),
@@ -248,6 +373,59 @@ DEFS = {
             "name": {"$ref": "#/$defs/doc_name"},
         }
     ),
+    "record_production_output_payload": obj(
+        {
+            "order": {"$ref": "#/$defs/doc_name"},
+            "order_version": {"$ref": "#/$defs/order_fingerprint"},
+            "good_quantity": {"$ref": "#/$defs/positive_decimal"},
+            "loss_quantity": {"$ref": "#/$defs/decimal"},
+            "uom": {"$ref": "#/$defs/doc_name"},
+            "lot": nullable(
+                obj(
+                    {
+                        "code": {"type": "string", "pattern": LOT_CODE},
+                        "continues_existing": {"type": "boolean"},
+                        "production_date": {"$ref": "#/$defs/erp_date"},
+                    }
+                )
+            ),
+            "target_location": nullable({"$ref": "#/$defs/doc_name"}),
+            "material_policy": {"const": "as_configured_in_erp"},
+            "occurred_at": nullable({"$ref": "#/$defs/instant"}),
+            "deadline": {"$ref": "#/$defs/instant"},
+        }
+    ),
+    "record_production_output_result": obj(
+        {
+            "stock_entry": {"$ref": "#/$defs/doc_name"},
+            "posted_at": {"$ref": "#/$defs/erp_timestamp"},
+            "finished_quantity": {"$ref": "#/$defs/positive_decimal"},
+            "process_loss_quantity": {"$ref": "#/$defs/decimal"},
+            "target_warehouse": {"$ref": "#/$defs/doc_name"},
+            "batch": nullable(
+                obj(
+                    {
+                        "batch_id": {"$ref": "#/$defs/doc_name"},
+                        "created": {"type": "boolean"},
+                        "manufacturing_date": nullable({"$ref": "#/$defs/erp_date"}),
+                        "expiry_date": nullable({"$ref": "#/$defs/erp_date"}),
+                    }
+                )
+            ),
+        }
+    ),
+    "production_output_row": obj(
+        {
+            "row": {"type": "integer", "minimum": 1},
+            "item_code": {"$ref": "#/$defs/doc_name"},
+            "quantity": {"$ref": "#/$defs/decimal"},
+            "stock_uom": nullable({"$ref": "#/$defs/doc_name"}),
+            "source_warehouse": nullable({"$ref": "#/$defs/doc_name"}),
+            "target_warehouse": nullable({"$ref": "#/$defs/doc_name"}),
+            "finished": {"type": "boolean"},
+            "batch_no": nullable({"$ref": "#/$defs/doc_name"}),
+        }
+    ),
 }
 
 
@@ -272,7 +450,6 @@ def receipt_variant(status, command, applied, fenced, result, rejection, refs):
     )
 
 
-NULL = {"type": "null"}
 FINAL_OR_FENCED = ("committed", "rejected", "fenced")
 NO_REFS = {"type": "array", "maxItems": 0}
 
@@ -288,6 +465,28 @@ def absent(_schema):
 DEFS["command_receipt"] = {
     "description": "Durable receipt of one command key. committed and rejected are final. "
     "A fenced receipt that no request applied carries no command members.",
+    "allOf": [
+        {
+            "if": {
+                "properties": {
+                    "status": {"const": "committed"},
+                    "command_type": {"const": OUTPUT_COMMAND_TYPE},
+                },
+                "required": ["status", "command_type"],
+            },
+            "then": {"properties": {"result": {"$ref": "#/$defs/record_production_output_result"}}},
+        },
+        {
+            "if": {
+                "properties": {
+                    "status": {"const": "rejected"},
+                    "command_type": {"const": OUTPUT_COMMAND_TYPE},
+                },
+                "required": ["status", "command_type"],
+            },
+            "then": {"properties": {"rejection_code": {"enum": OUTPUT_REJECTION_CODES}}},
+        },
+    ],
     "oneOf": [
         receipt_variant(
             "committed",
@@ -388,6 +587,7 @@ def capabilities():
                 "result_schema": {"const": "neuradix.erpnext.command_result.v1"},
                 "outcome_schema": {"const": "neuradix.erpnext.command_outcome.v1"},
                 "fence_schema": {"const": "neuradix.erpnext.fence_result.v1"},
+                "production_output_schema": {"const": "neuradix.erpnext.production_output.v1"},
                 "key_scope": {"const": "erp_instance"},
                 "hash": {"const": "sha256-canonical-v1"},
                 "command_types": {
@@ -427,8 +627,43 @@ def capabilities():
                         "type": "boolean",
                         "description": "The principal holds the Operator role.",
                     },
+                    "posting_access": {
+                        "type": "boolean",
+                        "description": "The principal holds the posting role (EN-03); never "
+                        "true before the posting operation exists.",
+                    },
                 }
             )
+        ),
+        "erp_settings": obj(
+            {
+                "overproduction_allowance_percentage": nullable(
+                    {
+                        "$ref": "#/$defs/decimal",
+                        "description": "Manufacturing Settings overproduction_percentage_for_"
+                        "work_order (empty is 0), truncated toward zero to 9 fraction digits so "
+                        "it is never more permissive than the ERP's value. Null when the stored "
+                        "value cannot be expressed (negative, 10^12 or more, or not a number): "
+                        "make no advisory check from it; the ERP's check at posting decides.",
+                    }
+                ),
+                "quantity_precision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9,
+                    "description": "Fewest fraction digits kept by the Stock Entry quantities an "
+                    "output posting writes (ADR-0010 O1).",
+                },
+                "backflush_basis": {
+                    "$ref": "#/$defs/backflush_basis",
+                    "description": "The site default; a BOM can override it (see the order "
+                    "detail's backflush_basis).",
+                },
+                "order_created_batches": {
+                    "type": "boolean",
+                    "description": "make_serial_no_batch_from_work_order (ADR-0010 O4 route 2).",
+                },
+            }
         ),
         "source": {"$ref": "#/$defs/source"},
     }
@@ -451,6 +686,55 @@ def command_request():
         "origin": {"$ref": "#/$defs/origin"},
         "payload_hash": {"$ref": "#/$defs/payload_hash"},
     }
+
+
+def production_output():
+    """The output's Stock Entry as it stands now; deleted keeps only the receipt's reference."""
+    output = obj(
+        {
+            "stock_entry": {"$ref": "#/$defs/doc_name"},
+            "state": {"enum": ["submitted", "cancelled", "deleted"]},
+            "version": nullable({"$ref": "#/$defs/version"}),
+            "posted_at": nullable({"$ref": "#/$defs/erp_timestamp"}),
+            "work_order": nullable({"$ref": "#/$defs/doc_name"}),
+            "amended_by": nullable({"$ref": "#/$defs/doc_name"}),
+            "finished_quantity": nullable({"$ref": "#/$defs/decimal"}),
+            "process_loss_quantity": nullable({"$ref": "#/$defs/decimal"}),
+            "rows": {"type": "array", "items": {"$ref": "#/$defs/production_output_row"}},
+            "batch": nullable(
+                obj(
+                    {
+                        "batch_id": {"$ref": "#/$defs/doc_name"},
+                        "item_code": {"$ref": "#/$defs/doc_name"},
+                        "manufacturing_date": nullable({"$ref": "#/$defs/erp_date"}),
+                        "expiry_date": nullable({"$ref": "#/$defs/erp_date"}),
+                        "reference_doctype": nullable({"$ref": "#/$defs/doc_name"}),
+                        "reference_name": nullable({"$ref": "#/$defs/doc_name"}),
+                    }
+                )
+            ),
+        }
+    )
+    present_members = ("version", "posted_at", "work_order", "finished_quantity")
+    output["allOf"] = [
+        {
+            "if": {"properties": {"state": {"const": "deleted"}}, "required": ["state"]},
+            "then": {
+                "properties": {
+                    **{member: NULL for member in (*present_members, "process_loss_quantity")},
+                    "amended_by": NULL,
+                    "rows": {"maxItems": 0},
+                    "batch": NULL,
+                }
+            },
+            "else": {
+                "properties": {
+                    member: {"not": NULL} for member in (*present_members, "process_loss_quantity")
+                }
+            },
+        }
+    ]
+    return output
 
 
 def command_answer(schema_id, extra):
@@ -563,6 +847,22 @@ def build():
             "Companion command request",
             command_request(),
             "The `command` member of a submit_command JSON body. Unknown members are refused.",
+            {
+                "allOf": [
+                    {
+                        "if": {
+                            "properties": {"command_type": {"const": OUTPUT_COMMAND_TYPE}},
+                            "required": ["command_type"],
+                        },
+                        "then": {
+                            "properties": {
+                                "payload_schema": {"const": OUTPUT_PAYLOAD_SCHEMA},
+                                "payload": {"$ref": "#/$defs/record_production_output_payload"},
+                            }
+                        },
+                    }
+                ]
+            },
         ),
         "neuradix.erpnext.command_result.v1": document(
             "neuradix.erpnext.command_result.v1",
@@ -607,6 +907,16 @@ def build():
             "generation at or below fenced_through will apply. in_progress (receipt null) "
             "recorded nothing.",
             status_binding("status", FINAL_OR_FENCED, "in_progress"),
+        ),
+        "neuradix.erpnext.production_output.v1": document(
+            "neuradix.erpnext.production_output.v1",
+            "Companion production output state",
+            command_answer(
+                "neuradix.erpnext.production_output.v1", {"output": production_output()}
+            ),
+            "Current ERP state of the Stock Entry that a committed "
+            "neuradix.erpnext.record_production_output receipt references (EN-03, for "
+            "reconciliation). Returned inside Frappe's `message` wrapper.",
         ),
         "neuradix.erpnext.capabilities.v1": document(
             "neuradix.erpnext.capabilities.v1",

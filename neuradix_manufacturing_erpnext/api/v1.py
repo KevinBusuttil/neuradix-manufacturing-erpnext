@@ -11,7 +11,7 @@ metadata but are not integration principals.
 import frappe
 
 from neuradix_manufacturing_erpnext.capabilities import describe_capabilities
-from neuradix_manufacturing_erpnext.integration import commands, identity, operations
+from neuradix_manufacturing_erpnext.integration import commands, erp_settings, identity, operations
 from neuradix_manufacturing_erpnext.integration import work_orders as reads
 
 
@@ -35,6 +35,7 @@ def capabilities():
         instance=frappe.local.site,
         erp_time_zone=frappe.utils.get_system_timezone(),
         command_types=operations.command_types(),
+        erp_settings=erp_settings.describe(),
     )
 
 

@@ -94,26 +94,34 @@ def warehouse_subtree(root_warehouse, company):
     )
 
 
-def contains(site, work_order):
-    """Membership test on a Work Order document or row (attribute or key access)."""
+def _field(work_order, name):
+    if isinstance(work_order, dict):
+        return work_order.get(name)
+    return getattr(work_order, name, None)
 
-    def field(name):
-        if isinstance(work_order, dict):
-            return work_order.get(name)
-        return getattr(work_order, name, None)
 
-    try:
-        docstatus = int(field("docstatus") or 0)
-    except (TypeError, ValueError):
-        return False
-    wip = field("wip_warehouse")
+def located_in(site, work_order):
+    """The location half of membership (Company and warehouses), whatever the document status.
+
+    Used to decide whether a draft or submitted order that shares something with an exposed order
+    (a Production Plan row) lies inside the caller's site.
+    """
+    wip = _field(work_order, "wip_warehouse")
     return (
         bool(site.warehouses)
-        and field("company") == site.company
-        and docstatus in EXPOSED_DOCSTATUS
-        and field("fg_warehouse") in site.warehouses
+        and _field(work_order, "company") == site.company
+        and _field(work_order, "fg_warehouse") in site.warehouses
         and (not wip or wip in site.warehouses)
     )
+
+
+def contains(site, work_order):
+    """Membership test on a Work Order document or row (attribute or key access)."""
+    try:
+        docstatus = int(_field(work_order, "docstatus") or 0)
+    except (TypeError, ValueError):
+        return False
+    return docstatus in EXPOSED_DOCSTATUS and located_in(site, work_order)
 
 
 def list_filters(site):

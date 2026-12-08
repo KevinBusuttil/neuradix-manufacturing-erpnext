@@ -19,6 +19,14 @@
     "exc_type": "PermissionError",
     "http_status": 403
   },
+  "command_outcome_unknown": {
+    "exc_type": "CommandOutcomeUnknown",
+    "http_status": 500
+  },
+  "command_retryable": {
+    "exc_type": "CommandRetryable",
+    "http_status": 503
+  },
   "generic_route_forbidden": {
     "exc_type": "PermissionError",
     "http_status": 403

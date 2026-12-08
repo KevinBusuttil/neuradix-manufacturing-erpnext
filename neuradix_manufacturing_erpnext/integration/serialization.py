@@ -9,7 +9,7 @@ import binascii
 import datetime as dt
 import json
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from neuradix_manufacturing_erpnext.integration.constants import PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX
@@ -42,6 +42,11 @@ OPERATION_STATUS = {
 }
 TRANSFER_AGAINST = {"Work Order": "work_order", "Job Card": "job_card"}
 LIFECYCLE = {1: "submitted", 2: "cancelled"}
+BACKFLUSH_BASIS = {
+    "": "bom",
+    "BOM": "bom",
+    "Material Transferred for Manufacture": "material_transferred",
+}
 
 
 def exact_decimal(value):
@@ -62,6 +67,51 @@ def exact_decimal(value):
         return "0"
     rendered = format(number.normalize(), "f")
     return rendered
+
+
+def allowance_decimal(value):
+    """The over-production allowance as reported, or None when the contract cannot express it.
+
+    Frappe stores a single DocType's value as given, so a script can store ``100/3`` as
+    ``33.333333333333336``; ERPNext then computes with that value's float. The report keeps at most
+    9 fraction digits, truncated toward zero, so it never exceeds the stored value; a limit derived
+    from it stays advisory against the ERP's float. A negative value (the ERP form allows one), one
+    of 10^12 or more, or one that is not a finite number is reported as None: the ERP applies an
+    allowance the contract cannot express. A single odd setting therefore never stops
+    ``capabilities``.
+    """
+    if value in (None, ""):
+        return "0"
+    if isinstance(value, bool | float):
+        raise ContractValueError("Setting must be read as stored text")
+    try:
+        number = Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+    if not number.is_finite() or number < 0 or number >= Decimal(10) ** 12:
+        return None
+    number = number.quantize(Decimal(1).scaleb(-9), rounding=ROUND_DOWN)
+    if number == 0:
+        return "0"
+    return format(number.normalize(), "f")
+
+
+def non_negative_int(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ContractValueError(f"Expected a non-negative integer: {value!r}")
+    return value
+
+
+def precision(value):
+    """A field precision as reported: an integer from 0 to 9."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 9:
+        raise ContractValueError(f"Unsupported field precision: {value!r}")
+    return value
+
+
+def backflush_basis(raw):
+    """Contract name of a backflush setting. Empty behaves as BOM in ERPNext v16."""
+    return BACKFLUSH_BASIS.get(raw or "", "unknown")
 
 
 def system_zone(name):
