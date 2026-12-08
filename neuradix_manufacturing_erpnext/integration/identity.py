@@ -42,6 +42,9 @@ class Principal:
             "user": self.user,
             "sites": [self.sites[key].as_contract() for key in sorted(self.sites)],
             "command_access": self.operator,
+            # The posting role arrives with EN-03's posting operation; until then no principal
+            # may hold it (any role beyond Reader and Operator disqualifies a principal).
+            "posting_access": False,
         }
 
 

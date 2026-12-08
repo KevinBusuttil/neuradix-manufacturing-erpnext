@@ -18,7 +18,7 @@
       "const": "neuradix.erpnext.work_order_detail.v1"
     },
     "contract_version": {
-      "const": "0.4.0-draft"
+      "const": "0.5.0-draft"
     },
     "source": {
       "$ref": "#/$defs/source"
@@ -34,6 +34,14 @@
     }
   },
   "$defs": {
+    "backflush_basis": {
+      "enum": [
+        "bom",
+        "material_transferred",
+        "unknown"
+      ],
+      "description": "How a Manufacture entry consumes material: bom (the BOM's share) or material_transferred (what was transferred for manufacture); unknown for a value the contract does not know."
+    },
     "decimal": {
       "type": "string",
       "pattern": "^(0|[1-9][0-9]{0,11})(\\.[0-9]{0,8}[1-9])?$",
@@ -54,6 +62,11 @@
       "format": "date-time",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}[+-][0-9]{2}:[0-9]{2}$",
       "description": "ERP wall-clock time with the ERP system time zone offset (not site time)."
+    },
+    "order_fingerprint": {
+      "type": "string",
+      "pattern": "^wo1:[0-9a-f]{64}$",
+      "description": "Work Order fingerprint, form wo1 (ADR-0010 O6): opaque to consumers, sent back unchanged as order_version."
     },
     "site": {
       "type": "object",
@@ -111,16 +124,23 @@
         "actual_end_at",
         "actual_start_at",
         "amended_from",
+        "backflush_basis",
         "bom_no",
+        "bom_process_loss_percentage",
         "company",
+        "created_at",
         "erp_status",
         "expected_delivery_date",
+        "fingerprint",
+        "from_wip_warehouse",
         "has_batch_no",
         "has_serial_no",
+        "item_settings",
         "lifecycle",
         "modified_at",
         "name",
         "operations",
+        "plan_row",
         "planned_end_at",
         "planned_start_at",
         "production_item",
@@ -130,6 +150,8 @@
         "skip_transfer",
         "status",
         "stock_uom",
+        "stock_uom_whole_number",
+        "track_semi_finished_goods",
         "transfer_material_against",
         "use_multi_level_bom",
         "version",
@@ -359,6 +381,41 @@
             }
           }
         },
+        "fingerprint": {
+          "$ref": "#/$defs/order_fingerprint"
+        },
+        "created_at": {
+          "$ref": "#/$defs/erp_timestamp"
+        },
+        "from_wip_warehouse": {
+          "type": "boolean"
+        },
+        "track_semi_finished_goods": {
+          "type": "boolean"
+        },
+        "backflush_basis": {
+          "$ref": "#/$defs/backflush_basis"
+        },
+        "bom_process_loss_percentage": {
+          "$ref": "#/$defs/decimal"
+        },
+        "stock_uom_whole_number": {
+          "type": "boolean"
+        },
+        "item_settings": {
+          "$ref": "#/$defs/work_order_item_settings",
+          "description": "The production item's live settings, read when the order is."
+        },
+        "plan_row": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/work_order_plan_row"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "use_multi_level_bom": {
           "type": "boolean"
         },
@@ -398,6 +455,42 @@
         }
       },
       "additionalProperties": false
+    },
+    "work_order_item_settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "create_new_batch",
+        "has_batch_no",
+        "has_expiry_date",
+        "has_serial_no",
+        "shelf_life_in_days"
+      ],
+      "properties": {
+        "has_batch_no": {
+          "type": "boolean"
+        },
+        "has_serial_no": {
+          "type": "boolean"
+        },
+        "create_new_batch": {
+          "type": "boolean"
+        },
+        "has_expiry_date": {
+          "type": "boolean"
+        },
+        "shelf_life_in_days": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
     },
     "work_order_operation": {
       "type": "object",
@@ -543,6 +636,70 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "work_order_plan_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maximum_for_order",
+        "planned",
+        "process_loss_percentage",
+        "remaining",
+        "row",
+        "row_type"
+      ],
+      "properties": {
+        "row_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "production_plan_item",
+                "sub_assembly_item"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "row": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/doc_name"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "planned": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "process_loss_percentage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maximum_for_order": {
+          "$ref": "#/$defs/decimal"
+        },
+        "remaining": {
+          "$ref": "#/$defs/decimal",
+          "description": "Advisory good output the plan row still admits for this order: maximum_for_order less produced, at least 0, computed without locks. Zero with row null when the order names no single row of its plan (the ERP refuses posting). The ERP's check at posting is authoritative."
         }
       }
     },

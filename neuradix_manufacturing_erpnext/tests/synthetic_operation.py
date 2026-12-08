@@ -6,7 +6,7 @@ sites set neither, so the command type is unavailable there. The effect inserts 
 never touches stock, production or accounts.
 
 Payload ``neuradix.test.synthetic_effect.v1``: ``{"marker": 1-64 characters, "behaviour": ...,
-"hold": optional bool}``. Behaviours:
+"hold": optional bool, "lock_key": command key, only with lock_conflict}``. Behaviours:
 
 * ``commit``: insert the ToDo and return ``{"todo": name}``;
 * ``reject``: insert the ToDo and queue after-commit work, then raise
@@ -14,7 +14,10 @@ Payload ``neuradix.test.synthetic_effect.v1``: ``{"marker": 1-64 characters, "be
 * ``fail_before_effect``, ``fail_after_effect``, ``fail_at_commit`` (a ``before_commit`` callback
   raises) and ``fail_after_commit`` (an ``after_commit`` callback raises once the data is
   committed): transient faults. They fail the first attempt for a command key in the serving
-  process and apply normally when the same request is sent again.
+  process and apply normally when the same request is sent again;
+* ``lock_conflict``: insert the ToDo, then lock the receipt row of ``lock_key`` with a one-second
+  lock wait (EN-03's retryable answer). While another request holds that key the wait times out
+  (MariaDB 1205); once it has committed the lock is free and the effect applies.
 
 ``hold: true`` pauses the effect, after the ToDo insert and with the transaction open, until the
 test releases the gate armed with :func:`arm_hold` for that marker (hard timeout
@@ -27,6 +30,7 @@ from dataclasses import dataclass, field
 
 import frappe
 
+from neuradix_manufacturing_erpnext.integration import command_request as cr
 from neuradix_manufacturing_erpnext.integration.command_errors import (
     CommandRejected,
     InvalidCommand,
@@ -43,9 +47,11 @@ BEHAVIOURS = frozenset(
         "fail_after_effect",
         "fail_at_commit",
         "fail_after_commit",
+        "lock_conflict",
     }
 )
 HOLD_TIMEOUT_SECONDS = 30
+LOCK_CONFLICT_WAIT_SECONDS = 1
 
 _lock = threading.Lock()
 _failed_keys = set()
@@ -89,7 +95,8 @@ class SyntheticEffect:
     payload_schema = PAYLOAD_SCHEMA
 
     def validate_payload(self, payload):
-        if not {"marker", "behaviour"} <= set(payload) <= {"marker", "behaviour", "hold"}:
+        allowed = {"marker", "behaviour", "hold", "lock_key"}
+        if not {"marker", "behaviour"} <= set(payload) <= allowed:
             raise InvalidCommand()
         marker = payload["marker"]
         if not isinstance(marker, str) or not 1 <= len(marker) <= 64:
@@ -101,6 +108,10 @@ class SyntheticEffect:
             raise InvalidCommand()
         if not isinstance(payload.get("hold", False), bool):
             raise InvalidCommand()
+        if ("lock_key" in payload) != (behaviour == "lock_conflict"):
+            raise InvalidCommand()
+        if behaviour == "lock_conflict":
+            cr.command_key(payload["lock_key"])
 
     def apply(self, context):
         key, payload = context.key, context.payload
@@ -122,6 +133,12 @@ class SyntheticEffect:
             if not gate.release.wait(HOLD_TIMEOUT_SECONDS):
                 raise SyntheticFailure("hold was not released in time")
 
+        if behaviour == "lock_conflict":
+            frappe.db.sql(f"SET SESSION innodb_lock_wait_timeout = {LOCK_CONFLICT_WAIT_SECONDS}")
+            frappe.db.sql(
+                "select name from `tabNeuradix Command Receipt` where name = %s for update",
+                payload["lock_key"],
+            )
         if behaviour == "reject":
             raise CommandRejected(REJECTION_CODE)
         if behaviour == "fail_after_effect" and _first_attempt(key):

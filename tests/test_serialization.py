@@ -100,6 +100,27 @@ class CursorAndPageTests(unittest.TestCase):
 
 
 class StatusTests(unittest.TestCase):
+    def test_settings_are_exact_decimals_and_known_values(self):
+        self.assertEqual(ser.setting_decimal(None), "0")
+        self.assertEqual(ser.setting_decimal(""), "0")
+        self.assertEqual(ser.setting_decimal("10.0"), "10")
+        self.assertEqual(ser.setting_decimal("2.50"), "2.5")
+        self.assertEqual(ser.setting_decimal("1e-05"), "0.00001")
+        for bad in ("-1", "abc", "NaN", "Infinity", 12.5, True, "1e12", "0.0000000001"):
+            with self.subTest(value=bad), self.assertRaises(ser.ContractValueError):
+                ser.setting_decimal(bad)
+        self.assertEqual(ser.precision(3), 3)
+        for bad in (-1, 10, "3", True, 3.0):
+            with self.subTest(precision=bad), self.assertRaises(ser.ContractValueError):
+                ser.precision(bad)
+        self.assertEqual(ser.backflush_basis("BOM"), "bom")
+        self.assertEqual(ser.backflush_basis(""), "bom")
+        self.assertEqual(ser.backflush_basis(None), "bom")
+        self.assertEqual(
+            ser.backflush_basis("Material Transferred for Manufacture"), "material_transferred"
+        )
+        self.assertEqual(ser.backflush_basis("Material Transferred for Subcontract"), "unknown")
+
     def test_status_mapping_keeps_unknown_values_explicit(self):
         self.assertEqual(ser.work_order_status("In Process"), "in_process")
         self.assertEqual(ser.work_order_status("Something New"), "unknown")

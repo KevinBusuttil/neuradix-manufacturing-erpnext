@@ -42,6 +42,11 @@ OPERATION_STATUS = {
 }
 TRANSFER_AGAINST = {"Work Order": "work_order", "Job Card": "job_card"}
 LIFECYCLE = {1: "submitted", 2: "cancelled"}
+BACKFLUSH_BASIS = {
+    "": "bom",
+    "BOM": "bom",
+    "Material Transferred for Manufacture": "material_transferred",
+}
 
 
 def exact_decimal(value):
@@ -62,6 +67,44 @@ def exact_decimal(value):
         return "0"
     rendered = format(number.normalize(), "f")
     return rendered
+
+
+def setting_decimal(value):
+    """Exact decimal for a non-negative numeric setting stored as text (empty means 0)."""
+    if value in (None, ""):
+        return "0"
+    if isinstance(value, bool | float):
+        raise ContractValueError("Setting must be read as stored text")
+    try:
+        number = Decimal(str(value).strip())
+    except InvalidOperation as exc:
+        raise ContractValueError(f"Unsupported setting value: {value!r}") from exc
+    if not number.is_finite() or number < 0 or number >= Decimal(10) ** 12:
+        raise ContractValueError(f"Unsupported setting value: {value!r}")
+    if number == 0:
+        return "0"
+    rendered = format(number.normalize(), "f")
+    if "." in rendered and len(rendered.split(".", 1)[1]) > 9:
+        raise ContractValueError(f"Setting has more than 9 fraction digits: {value!r}")
+    return rendered
+
+
+def non_negative_int(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ContractValueError(f"Expected a non-negative integer: {value!r}")
+    return value
+
+
+def precision(value):
+    """A field precision as reported: an integer from 0 to 9."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 9:
+        raise ContractValueError(f"Unsupported field precision: {value!r}")
+    return value
+
+
+def backflush_basis(raw):
+    """Contract name of a backflush setting. Empty behaves as BOM in ERPNext v16."""
+    return BACKFLUSH_BASIS.get(raw or "", "unknown")
 
 
 def system_zone(name):

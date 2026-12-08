@@ -41,7 +41,8 @@ class TestHttpApi(RealSiteTestCase):
         super().setUpClass()
         started = add_to_date(now_datetime(), seconds=-1)
         cls.since = erp_rfc3339(started)
-        cls.a1 = fx.make_work_order(fx.SITE_A1, qty="7.25").name
+        # Created from a Production Plan, so the captured detail shows a plan row (EN-03).
+        cls.a1 = fx.make_plan_orders(fx.SITE_A1, "7.25", ("7.25",))[2][0].name
         cls.a1_second = fx.make_work_order(fx.SITE_A1, qty="3", skip_transfer=True).name
         stopped = fx.make_work_order(fx.SITE_A1, qty="40")
         fx.stop(stopped.name)
@@ -108,7 +109,10 @@ class TestHttpApi(RealSiteTestCase):
         detail = self.request("work_order", {"site": fx.SITE_A1, "name": self.a1}, user=fx.USER_A1)
         self.assertEqual(detail.status_code, 200, detail.json)
         self.assert_contract(detail.json["message"], SCHEMA_WORK_ORDER_DETAIL)
-        self.assertEqual(detail.json["message"]["work_order"]["quantities"]["planned"], "7.25")
+        work_order = detail.json["message"]["work_order"]
+        self.assertEqual(work_order["quantities"]["planned"], "7.25")
+        self.assertEqual(work_order["plan_row"]["remaining"], "7.25")
+        self.assertTrue(work_order["fingerprint"].startswith("wo1:"))
         self.capture("work_order_detail", detail)
 
         deletions = self.request(

@@ -52,6 +52,12 @@ A Manufacturing backend that submits commands and must recover uncertain deliver
 3. Call `capabilities`: `principal.command_access` must be `true`. Production sites list no
    `commands.command_types` until a later increment (EN-03) adds a production operation.
 
+EN-03 increment 2 will add a third, separately granted role, `Neuradix Integration Poster`, for
+principals that post finished output (Stock Entry and batch rights only; see the
+[contract](api-contract.md#posting-role-decided-implemented-in-increment-2)). Until then
+`principal.posting_access` is always `false`, and no principal needs anything beyond the two roles
+above.
+
 The Operator role alone does not make a user a principal (every call answers 403). An operator
 principal keeps the four read methods and may additionally call `POST submit_command`,
 `POST fence_command` and `GET command_outcome`; a Reader-only principal gets 403 there. Receipts

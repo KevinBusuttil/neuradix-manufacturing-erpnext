@@ -39,6 +39,7 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     SCHEMA_COMMAND_REQUEST,
     SCHEMA_COMMAND_RESULT,
     SCHEMA_FENCE_RESULT,
+    SCHEMA_WORK_ORDER_DETAIL,
     SUBMIT_KEY_WAIT_SECONDS,
 )
 from neuradix_manufacturing_erpnext.tests import fixtures as fx
@@ -64,10 +65,14 @@ def new_key():
     return str(uuid.uuid4())
 
 
-def make_command(behaviour="commit", key=None, generation=1, site=fx.SITE_A1, hold=False):
+def make_command(
+    behaviour="commit", key=None, generation=1, site=fx.SITE_A1, hold=False, lock_key=None
+):
     payload = {"behaviour": behaviour, "marker": uuid.uuid4().hex}
     if hold:
         payload["hold"] = True
+    if lock_key:
+        payload["lock_key"] = lock_key
     command = {
         "schema": SCHEMA_COMMAND_REQUEST,
         "contract_version": CONTRACT_VERSION,
@@ -472,6 +477,60 @@ class TestCommandHttp(RealSiteTestCase):
         receipt = self.assert_result(holder.result(), "committed", False)
         self.assertEqual(self.assert_result(self.submit(command), "committed", True), receipt)
         self.assertEqual(self.todos(command), 1)
+
+    def test_a_lock_wait_timeout_in_the_effect_is_retryable_and_records_nothing(self):
+        command = make_command(hold=True)
+        gate, holder = self.hold(command)
+        blocked = make_command("lock_conflict", lock_key=command["key"])
+        answer = self.submit(blocked)
+        self.assert_error(answer, 503, "CommandRetryable")
+        self.capture("error_command_retryable", answer)
+        # The whole transaction rolled back: no receipt, no effect, nothing for a lookup.
+        self.assertIsNone(self.stored(blocked["key"]))
+        self.assertEqual(self.todos(blocked), 0)
+        self.assert_status(self.outcome(blocked["key"]), SCHEMA_COMMAND_OUTCOME, "not_found")
+        gate.release.set()
+        self.assert_result(holder.result(), "committed", False)
+        # The same request, sent again once the lock is free, applies exactly once.
+        self.assert_result(self.submit(blocked), "committed", False)
+        self.assert_result(self.submit(blocked), "committed", True)
+        self.assertEqual(self.todos(blocked), 1)
+
+    def test_a_deadlock_or_snapshot_conflict_in_the_effect_is_retryable(self):
+        # Frappe raises QueryDeadlockError for MariaDB 1213 (deadlock) and 1020 (snapshot
+        # conflict); raised here after the effect's insert, as the victim's statement would.
+        command = make_command()
+        commit = synthetic.SyntheticEffect.apply
+
+        def apply_then_deadlock(effect, context):
+            commit(effect, context)
+            raise frappe.QueryDeadlockError("simulated deadlock victim")
+
+        with patch.object(synthetic.SyntheticEffect, "apply", apply_then_deadlock):
+            answer = self.submit(command)
+        self.assert_error(answer, 503, "CommandRetryable")
+        self.assertIsNone(self.stored(command["key"]))
+        self.assertEqual(self.todos(command), 0)
+        self.assertNotIn(command["key"], synthetic.after_commit_ran)
+        self.assert_result(self.submit(command), "committed", False)
+        self.assertEqual(self.todos(command), 1)
+
+    def test_the_order_detail_takes_no_lock_a_posting_holds(self):
+        # A posting holds the plan row, its order and the plan's other orders (ADR-0010); the
+        # detail read computes the row's headroom from them without waiting for those locks.
+        _plan, row, orders = fx.make_plan_orders(fx.SITE_A1, "10", ("6", "4"))
+        frappe.db.commit()
+        frappe.db.sql("select name from `tabProduction Plan Item` where name = %s for update", row)
+        for order in orders:
+            frappe.db.sql("select name from `tabWork Order` where name = %s for update", order.name)
+        self.addCleanup(frappe.db.rollback)
+        params = {"site": fx.SITE_A1, "name": orders[0].name}
+        reader = self.start("work_order", "GET", params=params)
+        answer = reader.result()
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assert_contract(answer.message, SCHEMA_WORK_ORDER_DETAIL)
+        self.assertEqual(answer.message["work_order"]["plan_row"]["maximum_for_order"], "6")
+        self.assertLess(reader.elapsed, SUBMIT_KEY_WAIT_SECONDS)
 
     # Fencing ------------------------------------------------------------------------------------
 

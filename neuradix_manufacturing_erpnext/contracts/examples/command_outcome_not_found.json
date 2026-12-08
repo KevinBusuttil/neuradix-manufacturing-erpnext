@@ -1,7 +1,7 @@
 {
-  "contract_version": "0.4.0-draft",
-  "generated_at": "2026-12-05T04:44:10.436978-05:00",
-  "key": "d9c9dd17-fb5d-4728-b876-e2aca24ce6fa",
+  "contract_version": "0.5.0-draft",
+  "generated_at": "2026-12-08T06:14:26.789426-05:00",
+  "key": "c7d091bd-aaa0-4a24-b65c-9b08fcc4faf9",
   "receipt": null,
   "schema": "neuradix.erpnext.command_outcome.v1",
   "site": {

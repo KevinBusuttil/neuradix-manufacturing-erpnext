@@ -1,6 +1,7 @@
 # Current status and compatibility
 
-Updated: **8 December 2026** (ADR-0010 checks and one EN-02 fix, below; not merged). Merged
+Updated: **8 December 2026** (ADR-0010 checks and one EN-02 fix, then EN-03 increment 1, contract
+`0.5.0-draft`, below; neither merged). Merged
 executable baseline `fb226ff` (PR #5, 6 December 2026; post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
 EN-02 durable command receipts and outcome discovery (selected 5 December 2026), on
 **ERPNext v16 only** (Kevin's explicit decision of 29 November 2026; see the
@@ -8,7 +9,7 @@ EN-02 durable command receipts and outcome discovery (selected 5 December 2026),
 contract `0.4.0-draft`, **development** maturity, evidence below. The previous baseline was
 `550f250` (PR #4, 30 November 2026; post-merge CI run 46370202590 passed), contract `0.3.0-draft`.
 EN-03 (first output posting) is selected: Kevin accepted ADR-0010's business decisions for
-development on 8 December 2026. Not connector certification
+development on 8 December 2026. Its increment 1 (the contract, below) is in review; nothing posts. Not connector certification
 (EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
@@ -29,7 +30,7 @@ or certified by this decision.
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
 | Durable transactional command receipts | Implemented (EN-02, merged in PR #5): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
-| ERPNext stock/production posting | Planned EN-03; disabled (`post_stock`/`post_production` false) |
+| ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`, not executable) in review; posting is increment 2; disabled (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
@@ -48,6 +49,25 @@ a refused posting leaves no uncommitted document in Frappe's cache; every watche
 fails. The tests fail when any part is removed (six mutations). A refused save's global-search
 entry stays queued in Redis, as after any Frappe rollback; ADR-0010 proposes how EN-03 avoids it.
 No posting operation exists; `post_production` stays false.
+
+## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; not merged)
+
+Specified in the [contract](api-contract.md#output-recording-en-03-contract-050-draft): the
+`neuradix.erpnext.record_production_output` payload, result and refusal codes (not executable:
+submitting it answers `UnsupportedCommandType`); `CommandRetryable` (503) for a deadlock, lock wait
+timeout or snapshot conflict in an effect, now live for every command type; the order fingerprint
+`wo1` with vectors; the detail's output-recording facts (effective backflush basis, BOM loss, live
+item settings, whole-number unit, advisory plan-row headroom read with ERPNext's own computation and
+no locks); `erp_settings`, `principal.posting_access` (always false) and the
+`production_output.v1` schema (method in increment 2). The posting role is decided, not built.
+
+Evidence on the local bench (v16.61.0 pair, MariaDB 10.11.14), before the final full run:
+`test_http_api` (12 tests) and `test_commands_http` (27) OK, also capturing the examples, and the
+five new `TestOutputRecordingFacts` tests OK; fast tests 52 OK. Mutations caught: a locking plan-row
+read (the no-lock HTTP test fails with a 500 `QueryTimeoutError`), the retryable mapping removed
+(both retryable tests answer 500), a constant fingerprint `creation` (the fingerprint test fails).
+The deadlock case is simulated (the effect raises `QueryDeadlockError`); real concurrent deadlocks
+are increment 2's tests. The full suite result is recorded in the PR.
 
 ## EN-02 evidence (merged in PR #5, 6 December 2026)
 

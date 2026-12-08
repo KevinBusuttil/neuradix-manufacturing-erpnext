@@ -11,7 +11,7 @@ class CapabilityTests(unittest.TestCase):
     def test_reads_and_outcome_discovery_only(self):
         result = describe_capabilities()
         self.assertEqual(result["maturity"], "development")
-        self.assertEqual(result["contract_version"], "0.4.0-draft")
+        self.assertEqual(result["contract_version"], "0.5.0-draft")
         self.assertTrue(result["operations"]["read_work_orders"])
         self.assertTrue(result["operations"]["discover_command_outcome"])
         self.assertEqual(
@@ -29,6 +29,7 @@ class CapabilityTests(unittest.TestCase):
                 "result_schema": "neuradix.erpnext.command_result.v1",
                 "outcome_schema": "neuradix.erpnext.command_outcome.v1",
                 "fence_schema": "neuradix.erpnext.fence_result.v1",
+                "production_output_schema": "neuradix.erpnext.production_output.v1",
                 "key_scope": "erp_instance",
                 "hash": "sha256-canonical-v1",
                 "command_types": [],
@@ -62,6 +63,15 @@ class CapabilityTests(unittest.TestCase):
         self.assertFalse(fresh["operations"]["post_stock"])
         self.assertEqual(fresh["sync"]["order"], ["modified", "name"])
         self.assertEqual(fresh["commands"]["command_types"], [])
+
+    def test_erp_settings_are_passed_through(self):
+        settings = {
+            "overproduction_allowance_percentage": "10",
+            "quantity_precision": 3,
+            "backflush_basis": "bom",
+            "order_created_batches": False,
+        }
+        self.assertEqual(describe_capabilities(erp_settings=settings)["erp_settings"], settings)
 
     def test_full_reconciliation_is_always_declared(self):
         sync = describe_capabilities()["sync"]

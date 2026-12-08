@@ -11,7 +11,12 @@ Transaction design (Frappe v16.61.0 on MariaDB; see docs/api-contract.md):
 * The receipt's primary key (``name`` = command key) is the claim. Inserting it makes a
   concurrent request for the same key wait for this transaction to commit or roll back.
 * The operation runs after the claim, under a savepoint. A durable rejection rolls back to the
-  savepoint and records a ``rejected`` receipt; any other failure rolls back everything.
+  savepoint and records a ``rejected`` receipt; any other failure rolls back everything. A
+  deadlock, lock wait timeout or snapshot conflict (Frappe maps MariaDB 1213 and 1020 to
+  ``QueryDeadlockError`` and 1205 to ``QueryTimeoutError``) before the commit is answered as
+  ``CommandRetryable``: the whole transaction, receipt included, is rolled back, so nothing is
+  recorded and the same request may be resent (EN-03; InnoDB itself undoes only the statement
+  after a lock wait timeout). A failure of the commit itself keeps the unknown-outcome answer.
 * The method commits explicitly. Frappe serializes the response before its own end-of-request
   commit, and in v16 a failing end-of-request commit (a ``before_commit`` callback raising) is
   not rolled back, leaving locks held until the connection closes. Committing here, and rolling
@@ -33,6 +38,7 @@ from neuradix_manufacturing_erpnext.integration.command_errors import (
     CommandKeyBusy,
     CommandKeyConflict,
     CommandRejected,
+    CommandRetryable,
 )
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
@@ -420,6 +426,19 @@ def _apply(receipt, request, site, principal, operation):
         origin=dict(request.origin),
     )
     claimed_as = receipt.status
+    try:
+        _record(receipt, operation, context, claimed_as)
+    except KEY_WAIT_ERRORS as exc:
+        # command_transaction rolls the whole transaction back, receipt claim included. The
+        # effect's messages are not part of the answer.
+        frappe.clear_messages()
+        raise CommandRetryable() from exc
+    _commit(receipt)
+    return receipt.status, False, receipt
+
+
+def _record(receipt, operation, context, claimed_as):
+    """Run the effect under its savepoint and save the receipt's final state (not committed)."""
     frappe.db.savepoint(EFFECT_SAVEPOINT)
     snapshot = queued_work()
     try:
@@ -446,8 +465,6 @@ def _apply(receipt, request, site, principal, operation):
     receipt.flags.neuradix_command_write = True
     # applying -> final happens inside one transaction; only committed transitions get a Version.
     receipt.save(ignore_permissions=True, ignore_version=claimed_as == RECEIPT_APPLYING)
-    _commit(receipt)
-    return receipt.status, False, receipt
 
 
 # Fencing ------------------------------------------------------------------------------------

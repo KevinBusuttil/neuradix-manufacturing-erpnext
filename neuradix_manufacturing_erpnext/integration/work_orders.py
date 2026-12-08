@@ -5,13 +5,21 @@ hooks) with explicit site filters. Exact values are then read for the selected n
 ``CAST(... AS CHAR)`` because Frappe's MariaDB driver converts DECIMAL columns to float.
 Both reads run in the request's transaction; under MariaDB's default REPEATABLE READ
 isolation they see one snapshot (Frappe does not override the isolation level).
+
+The detail read also reports facts of the order's own BOM, production item, stock unit and
+Production Plan row that output recording needs (EN-03, ADR-0010). They are read server-side by
+name, without the linked DocTypes' permissions (the Reader holds Work Order read only), and only
+after the order itself passed the permission checks. Nothing here takes a lock: a locking read of
+the plan row could deadlock with a concurrent posting (ADR-0010 validation).
 """
 
 import json
+from decimal import Decimal
 
 import frappe
 
-from neuradix_manufacturing_erpnext.integration import scope
+from neuradix_manufacturing_erpnext.integration import erp_settings, scope
+from neuradix_manufacturing_erpnext.integration import fingerprint as fp
 from neuradix_manufacturing_erpnext.integration import serialization as ser
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
@@ -36,8 +44,18 @@ WORK_ORDER_COLUMNS = """
     wip_warehouse, fg_warehouse, source_warehouse, scrap_warehouse,
     planned_start_date, planned_end_date, actual_start_date, actual_end_date,
     expected_delivery_date, amended_from, sales_order, production_plan, material_request, project,
-    use_multi_level_bom, skip_transfer, transfer_material_against, has_serial_no, has_batch_no
+    use_multi_level_bom, skip_transfer, transfer_material_against, has_serial_no, has_batch_no,
+    creation, from_wip_warehouse, track_semi_finished_goods, production_plan_item,
+    production_plan_sub_assembly_item
 """
+PLAN_ROWS = {
+    "production_plan_item": ("Production Plan Item", "planned_qty", "production_plan_item"),
+    "production_plan_sub_assembly_item": (
+        "Production Plan Sub Assembly Item",
+        "qty",
+        "sub_assembly_item",
+    ),
+}
 
 
 class ContractDataError(Exception):
@@ -237,8 +255,21 @@ def get_work_order(site, name):
 
 def _detail(row, name, zone, sources):
     work_order = _summary(row, zone, sources)
+    bom = _bom(row.bom_no)
     work_order.update(
         {
+            "fingerprint": fp.of_row(row),
+            "created_at": ser.erp_timestamp(row.creation, zone),
+            "from_wip_warehouse": ser.flag(row.from_wip_warehouse),
+            "track_semi_finished_goods": ser.flag(row.track_semi_finished_goods),
+            # A BOM's own basis overrides the site default (erpnext get_backflush_based_on).
+            "backflush_basis": ser.backflush_basis(
+                bom.backflush_based_on or erp_settings.single("backflush_raw_materials_based_on")
+            ),
+            "bom_process_loss_percentage": ser.exact_decimal(bom.process_loss_percentage),
+            "stock_uom_whole_number": _whole_number_unit(row.stock_uom),
+            "item_settings": _item_settings(row.production_item),
+            "plan_row": _plan_row(row) if row.production_plan else None,
             "use_multi_level_bom": ser.flag(row.use_multi_level_bom),
             "skip_transfer": ser.flag(row.skip_transfer),
             "transfer_material_against": ser.transfer_against(row.transfer_material_against),
@@ -249,6 +280,128 @@ def _detail(row, name, zone, sources):
         }
     )
     return work_order
+
+
+def _bom(bom_no):
+    rows = frappe.db.sql(
+        """
+        select CAST(process_loss_percentage AS CHAR) AS process_loss_percentage, backflush_based_on
+        from `tabBOM` where name = %(bom)s
+        """,
+        {"bom": bom_no},
+        as_dict=True,
+    )
+    if not rows:
+        raise ser.ContractValueError("The order's BOM does not exist")
+    return rows[0]
+
+
+def _whole_number_unit(uom):
+    if not uom:
+        return False
+    return ser.flag(frappe.db.get_value("UOM", uom, "must_be_whole_number"))
+
+
+def _item_settings(item_code):
+    rows = frappe.db.sql(
+        """
+        select has_batch_no, has_serial_no, create_new_batch, has_expiry_date, shelf_life_in_days
+        from `tabItem` where name = %(item)s
+        """,
+        {"item": item_code},
+        as_dict=True,
+    )
+    if not rows:
+        raise ser.ContractValueError("The order's production item does not exist")
+    item = rows[0]
+    shelf_life = item.shelf_life_in_days
+    return {
+        "has_batch_no": ser.flag(item.has_batch_no),
+        "has_serial_no": ser.flag(item.has_serial_no),
+        "create_new_batch": ser.flag(item.create_new_batch),
+        "has_expiry_date": ser.flag(item.has_expiry_date),
+        "shelf_life_in_days": None if shelf_life is None else ser.non_negative_int(shelf_life),
+    }
+
+
+def _plan_row(row):
+    """Advisory headroom of the order's Production Plan row, computed as ERPNext v16 does.
+
+    ``ProductionPlanWorkOrderQuantities.validate_work_order`` refuses a posting whose committed
+    quantity exceeds ``round_up(order_qty * (1 + allowance) - committed by the plan row's other
+    submitted orders)``; the same helpers are used here, without their row lock.
+    """
+    from erpnext.manufacturing.doctype.production_plan.production_plan import (
+        round_up_to_whole_unit,
+    )
+    from erpnext.manufacturing.doctype.production_plan.work_order_quantities import (
+        ProductionPlanWorkOrderQuantities,
+    )
+
+    invalid = {
+        "row_type": None,
+        "row": None,
+        "planned": None,
+        "process_loss_percentage": None,
+        "maximum_for_order": "0",
+        "remaining": "0",
+    }
+    references = [f for f in PLAN_ROWS if row.get(f)]
+    if len(references) != 1:
+        return invalid  # the ERP refuses posting for an order naming no row, or two
+    reference_field = references[0]
+    row_doctype, qty_field, row_type = PLAN_ROWS[reference_field]
+    reference_name = row.get(reference_field)
+    found = frappe.db.sql(
+        f"""
+        select name, `{qty_field}` AS planned_float, stock_uom,
+            process_loss_percentage AS loss_float,
+            CAST(`{qty_field}` AS CHAR) AS planned,
+            CAST(process_loss_percentage AS CHAR) AS process_loss_percentage
+        from `tab{row_doctype}` where name = %(row)s and parent = %(plan)s
+        """,
+        {"row": reference_name, "plan": row.production_plan},
+        as_dict=True,
+    )
+    if not found:
+        return invalid
+    plan_row = found[0]
+    quantities = ProductionPlanWorkOrderQuantities(row.production_plan)
+    committed = quantities.get_committed_quantities(
+        exclude_work_order=row.name,
+        reference_field=reference_field,
+        reference_name=reference_name,
+    )[reference_field].get(reference_name, 0)
+    order_qty = quantities.get_order_qty(
+        frappe._dict(
+            {
+                qty_field: frappe.utils.flt(plan_row.planned_float),
+                "process_loss_percentage": frappe.utils.flt(plan_row.loss_float),
+                "stock_uom": plan_row.stock_uom,
+            }
+        ),
+        reference_field,
+    )
+    allowance = frappe.utils.flt(
+        frappe.db.get_single_value(
+            erp_settings.MANUFACTURING_SETTINGS, "overproduction_percentage_for_work_order"
+        )
+    )
+    precision = frappe.get_precision("Work Order", "qty")
+    maximum = frappe.utils.flt(
+        round_up_to_whole_unit(order_qty * (1 + allowance / 100) - committed, plan_row.stock_uom),
+        precision,
+    )
+    maximum_text = ser.exact_decimal(f"{max(0.0, maximum):.{ser.precision(precision)}f}")
+    remaining = max(Decimal(0), Decimal(maximum_text) - Decimal(row.produced_qty))
+    return {
+        "row_type": row_type,
+        "row": plan_row.name,
+        "planned": ser.exact_decimal(plan_row.planned),
+        "process_loss_percentage": ser.exact_decimal(plan_row.process_loss_percentage),
+        "maximum_for_order": maximum_text,
+        "remaining": ser.exact_decimal(format(remaining, "f")),
+    }
 
 
 def _required_items(name):

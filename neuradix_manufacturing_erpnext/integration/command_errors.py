@@ -40,6 +40,16 @@ class CommandKeyBusy(CommandError):
     http_status_code = 503
 
 
+class CommandRetryable(CommandError):
+    """The effect met a deadlock, lock wait timeout or snapshot conflict before commit.
+
+    The whole transaction, receipt included, was rolled back: nothing is recorded for the key, so
+    the same request may be sent again. Distinct from a 500, whose outcome is unknown.
+    """
+
+    http_status_code = 503
+
+
 class CommandRejected(Exception):
     """Raised by an operation to record a durable rejection with a stable ``code``.
 
