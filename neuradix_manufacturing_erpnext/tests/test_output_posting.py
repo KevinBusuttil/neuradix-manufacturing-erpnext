@@ -637,6 +637,9 @@ class TestOutputPosting(RealSiteTestCase):
         finished_goods = fx.site_warehouse(fx.SITE_A1, fx.FG)
 
         def receipt(moment):
+            # A fresh transaction: from 11.6 MariaDB refuses a locking read (here the naming
+            # series) of a row another connection committed after this transaction's snapshot.
+            frappe.db.rollback()
             entry = frappe.get_doc(
                 {
                     "doctype": "Stock Entry",
