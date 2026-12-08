@@ -57,12 +57,32 @@ def _entry_reference(native_refs):
 
 
 def describe(entry_name, key, zone):
+    # One statement, so one read view even at READ COMMITTED: the identity check below covers
+    # every member returned. Separate statements could pair this entry's header with the rows,
+    # amendment or batch of another entry given its name in between (deleted, then reused).
     rows = frappe.db.sql(
         """
-        select name, docstatus, modified, posting_date, posting_time, work_order, remarks,
-            CAST(fg_completed_qty AS CHAR) AS fg_completed_qty,
-            CAST(process_loss_qty AS CHAR) AS process_loss_qty
-        from `tabStock Entry` where name = %(name)s
+        select entry.name, entry.docstatus, entry.modified, entry.posting_date,
+            entry.posting_time, entry.work_order, entry.remarks,
+            CAST(entry.process_loss_qty AS CHAR) AS process_loss_qty,
+            (
+                select amendment.name from `tabStock Entry` amendment
+                where amendment.amended_from = entry.name
+                order by amendment.creation desc, amendment.name desc limit 1
+            ) AS amended_by,
+            detail.idx, detail.item_code, CAST(detail.transfer_qty AS CHAR) AS transfer_qty,
+            detail.stock_uom, detail.s_warehouse, detail.t_warehouse, detail.is_finished_item,
+            detail.batch_no, batch.name AS batch_id, batch.item AS batch_item,
+            batch.manufacturing_date, batch.expiry_date, batch.reference_doctype,
+            batch.reference_name
+        from `tabStock Entry` entry
+        left join `tabStock Entry Detail` detail
+            on detail.parent = entry.name and detail.parenttype = 'Stock Entry'
+            and detail.parentfield = 'items'
+        left join `tabBatch` batch
+            on batch.name = detail.batch_no and detail.is_finished_item = 1
+        where entry.name = %(name)s
+        order by detail.idx asc
         """,
         {"name": entry_name},
         as_dict=True,
@@ -76,26 +96,9 @@ def describe(entry_name, key, zone):
         # naming series once its document is deleted. Remarks are fixed once submitted.
         return _deleted(entry_name)
     header = rows[0]
-    items = frappe.db.sql(
-        """
-        select idx, item_code, CAST(transfer_qty AS CHAR) AS transfer_qty, stock_uom,
-            s_warehouse, t_warehouse, is_finished_item, batch_no
-        from `tabStock Entry Detail`
-        where parent = %(name)s and parenttype = 'Stock Entry' and parentfield = 'items'
-        order by idx asc
-        """,
-        {"name": entry_name},
-        as_dict=True,
-    )
+    items = [row for row in rows if row.idx is not None]
     finished = [row for row in items if row.is_finished_item]
-    amended_by = frappe.db.sql(
-        """
-        select name from `tabStock Entry` where amended_from = %(name)s
-        order by creation desc, name desc limit 1
-        """,
-        {"name": entry_name},
-    )
-    finished_batch = next((row.batch_no for row in finished if row.batch_no), None)
+    finished_batch = next((row for row in finished if row.batch_no), None)
     return {
         "stock_entry": entry_name,
         "state": ser.lifecycle(header.docstatus),
@@ -104,7 +107,7 @@ def describe(entry_name, key, zone):
             posting_datetime(header.posting_date, header.posting_time), zone
         ),
         "work_order": header.work_order,
-        "amended_by": amended_by[0][0] if amended_by else None,
+        "amended_by": header.amended_by,
         "finished_quantity": ser.exact_decimal(
             sum((Decimal(row.transfer_qty) for row in finished), Decimal(0))
         ),
@@ -142,27 +145,14 @@ def _row(row):
     }
 
 
-def _batch(name):
-    batch = frappe.db.get_value(
-        "Batch",
-        name,
-        [
-            "name",
-            "item",
-            "manufacturing_date",
-            "expiry_date",
-            "reference_doctype",
-            "reference_name",
-        ],
-        as_dict=True,
-    )
-    if batch is None:
+def _batch(row):
+    if row.batch_id is None:
         return None
     return {
-        "batch_id": batch.name,
-        "item_code": batch.item,
-        "manufacturing_date": ser.erp_date(batch.manufacturing_date),
-        "expiry_date": ser.erp_date(batch.expiry_date),
-        "reference_doctype": ser.optional_text(batch.reference_doctype),
-        "reference_name": ser.optional_text(batch.reference_name),
+        "batch_id": row.batch_id,
+        "item_code": row.batch_item,
+        "manufacturing_date": ser.erp_date(row.manufacturing_date),
+        "expiry_date": ser.erp_date(row.expiry_date),
+        "reference_doctype": ser.optional_text(row.reference_doctype),
+        "reference_name": ser.optional_text(row.reference_name),
     }

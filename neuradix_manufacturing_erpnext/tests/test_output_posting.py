@@ -24,7 +24,7 @@ from frappe.utils import add_days, flt, getdate, now_datetime, nowdate
 
 from neuradix_manufacturing_erpnext.api import v1
 from neuradix_manufacturing_erpnext.integration import fingerprint as fp
-from neuradix_manufacturing_erpnext.integration import output_posting
+from neuradix_manufacturing_erpnext.integration import output_posting, output_read
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
     INTEGRATION_ROLE,
@@ -964,6 +964,50 @@ class TestOutputPosting(RealSiteTestCase):
         self.assertEqual(self.read_output(command["key"]).message["output"]["state"], "deleted")
         reused = self.read_output(other["key"]).message["output"]
         self.assertEqual((reused["state"], reused["work_order"]), ("submitted", other_order))
+
+    def test_the_output_read_never_pairs_the_entry_with_another_entrys_rows(self):
+        # The read runs at READ COMMITTED. Between its statements an ERP user deletes the
+        # cancelled entry and another site's posting takes its name; nothing of that entry may
+        # appear under this key.
+        order_name = self.order(item=fx.LOT_ITEM)
+        command = output_command(self.payload(order_name, lot=lot()))
+        entry_name = self.committed(self.post(command))["result"]["stock_entry"]
+        frappe.db.rollback()
+        frappe.get_doc("Stock Entry", entry_name).cancel()
+        frappe.db.commit()
+        before = self.read_output(command["key"]).message["output"]
+        self.assertEqual(before["state"], "cancelled")
+        other = output_command(self.payload(self.order(site=fx.SITE_B1)), site=fx.SITE_B1)
+        sites_path = os.path.join(frappe.utils.get_bench_path(), "sites")
+        reused = []
+
+        def erp_user_deletes():
+            frappe.init(site=self.site_name, sites_path=sites_path)
+            frappe.connect()
+            try:
+                frappe.set_user("Administrator")
+                frappe.delete_doc("Stock Entry", entry_name, force=True)
+                frappe.db.commit()
+            finally:
+                frappe.destroy()
+
+        db = frappe.local.db
+        original = db.sql
+
+        def sql(query, *args, **kwargs):
+            result = original(query, *args, **kwargs)
+            if not reused and "`tabStock Entry`" in str(query):
+                worker = threading.Thread(target=erp_user_deletes, daemon=True)
+                worker.start()
+                worker.join(60)
+                posted = self.committed(self.post(other, user=fx.USER_POST_B1))
+                reused.append(posted["result"]["stock_entry"])
+            return result
+
+        with self.set_user(fx.USER_OP_A1), patch.object(db, "sql", sql):
+            body = output_read.production_output(fx.SITE_A1, command["key"])
+        self.assertEqual(reused, [entry_name])
+        self.assertEqual(body["output"], before)
 
     def test_the_output_read_answers_only_committed_output_receipts_of_the_site(self):
         order_name = self.order()

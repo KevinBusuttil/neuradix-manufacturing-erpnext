@@ -726,7 +726,9 @@ current ERP state of the Stock Entry that a committed output receipt references.
 then null or empty). The entry is the one of that name whose remarks begin with the intent's
 `Neuradix Manufacturing output intent <key>;`: Frappe gives a deleted entry's name to the next
 entry of its naming series, and that entry reads as `deleted` for this key (tested; remarks are
-fixed once submitted). Manufacturing reconciles with it (cancellations, amendments and deletions done
+fixed once submitted). The entry, its rows, its amendment and its batch come from one statement, so
+one read view covers that check and every member returned, even at READ COMMITTED (tested with a
+deletion and a reuse committed during the read). Manufacturing reconciles with it (cancellations, amendments and deletions done
 in the ERP). Any Operator principal authorized for the site may read it, with or without the
 Poster role. A key with no committed output receipt of this site answers 404 `OutputNotFound`,
 alike for an unknown key, another site's key, another command type's key and a rejected or fenced

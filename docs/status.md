@@ -62,12 +62,12 @@ checks after submit, refusal mapping, global search deferred to commit), the pos
 `post_production` stays false. The caller is the test suite.
 
 Evidence on the local bench (v16.61.0 pair, MariaDB 10.11.14, site `test.localhost`):
-full bench suite 160 tests OK; fast tests 59 OK; ruff and schema check clean. The posting tests
+full bench suite 161 tests OK; fast tests 59 OK; ruff and schema check clean. The posting tests
 commit their orders and entries, so run them on a disposable site;
 `test_request_parameters_cannot_expand_scope` now reads every page, so a site holding over 200
-orders no longer fails it. `test_output_posting` (31 tests) posts over real HTTP threads with API keys, including concurrent postings on one order and on one
-plan, an ERP user posting beside the companion, frozen stock and accounts, cancellation and
-deletion read back, and a company's transaction deletion. Mutations caught (each makes a test
+orders no longer fails it. `test_output_posting` (32 tests) posts over real HTTP threads with
+API keys, including concurrent postings on one order and on one plan, an ERP user posting beside
+the companion, frozen stock and accounts, cancellation and deletion read back, and a company's transaction deletion. Mutations caught (each makes a test
 fail): the Poster check, the Poster-without-Operator rule, the output read opened to Readers, the
 rights check before the batch insert, migrate keeping Poster rows on other DocTypes, global search
 left on during the effect, a lock per order instead of per plan, a batch of another item accepted,
@@ -97,7 +97,12 @@ are fixed, each with a test and a mutation the test catches:
 - Accepted residual, documented: an Operator without the Poster role can fence its site's output
   keys. No second review round: the first found no important issue.
 
-Not run: CI on the pushed commit (pending), a production-like site, real tablets.
+An automated review of the PR then found that the read ran its statements at READ COMMITTED: a
+deletion and a reuse of the name between them paired this entry's header with another entry's rows,
+another site's included (reproduced). The entry, rows, amendment and batch now come from one
+statement; the new test commits both changes during the read and fails on the previous code.
+
+Not run: a production-like site, real tablets.
 
 ## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; in review in PR #8, not merged)
 
