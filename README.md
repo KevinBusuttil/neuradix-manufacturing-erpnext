@@ -9,9 +9,10 @@ valuation and accounting in the stock pools assigned to this connector.
 integration identity bound to Manufacturing sites, a read-only, scoped Work Order API (list,
 detail, deletion markers) and, for principals that also hold the Operator role, durable command
 receipts with conflict detection, fencing and outcome discovery (EN-02, wire contract
-`0.4.0-draft`), all with versioned JSON Schemas. EN-03 increment 1 (in review, contract
-`0.5.0-draft`) specifies finished-output recording without implementing it. The only executable
-command type is a synthetic, test-only operation; stock posting, production posting and
+`0.4.0-draft`), all with versioned JSON Schemas. EN-03 (finished-output recording) is in review:
+increment 1 specifies it (contract `0.5.0-draft`) and increment 2 implements the posting, the
+Poster role and the posted-output read (contract `0.6.0-draft`), registered only on test
+configurations. Production sites list no command type; stock posting, production posting and
 maintenance synchronization are declared unavailable. No machine control is implemented.
 **Targets Frappe/ERPNext v16 only** (Kevin's explicit decision, 29 November 2026): qualified on
 Frappe v16.61.0 / ERPNext v16.61.0 (EN-01 merged with wire contract `0.3.0-draft`); v15 is not

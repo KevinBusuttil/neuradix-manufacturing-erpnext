@@ -19,7 +19,7 @@
       "const": "neuradix.erpnext.production_output.v1"
     },
     "contract_version": {
-      "const": "0.5.0-draft"
+      "const": "0.6.0-draft"
     },
     "generated_at": {
       "$ref": "#/$defs/erp_timestamp"

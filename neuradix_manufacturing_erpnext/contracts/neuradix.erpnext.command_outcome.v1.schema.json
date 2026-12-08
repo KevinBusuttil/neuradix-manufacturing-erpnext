@@ -20,7 +20,7 @@
       "const": "neuradix.erpnext.command_outcome.v1"
     },
     "contract_version": {
-      "const": "0.5.0-draft"
+      "const": "0.6.0-draft"
     },
     "generated_at": {
       "$ref": "#/$defs/erp_timestamp"
@@ -212,6 +212,7 @@
                   "intent_expired",
                   "location_mismatch",
                   "loss_mismatch",
+                  "lot_date_in_future",
                   "lot_expired",
                   "lot_policy_mismatch",
                   "order_cancelled",

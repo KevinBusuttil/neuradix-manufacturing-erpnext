@@ -61,6 +61,16 @@ class CommandOutcomeUnknown(CommandError):
     http_status_code = 500
 
 
+class OutputNotFound(CommandError):
+    """No committed output receipt for the key is visible in the caller's authorized site.
+
+    Answered for a missing key, a receipt of another site or command type, and one that is
+    fenced or rejected alike, so the answer discloses nothing about other sites' keys.
+    """
+
+    http_status_code = 404
+
+
 class CommandRejected(Exception):
     """Raised by an operation to record a durable rejection with a stable ``code``.
 

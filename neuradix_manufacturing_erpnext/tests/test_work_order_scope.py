@@ -95,20 +95,30 @@ class TestIntegrationIdentity(RealSiteTestCase):
     def test_request_parameters_cannot_expand_scope(self):
         a1 = fx.make_work_order(fx.SITE_A1)
         b1 = fx.make_work_order(fx.SITE_B1)
+        items, cursor = [], None
         with self.set_user(fx.USER_A1):
-            page = frappe.call(
-                "neuradix_manufacturing_erpnext.api.v1.work_orders",
-                site=fx.SITE_A1,
-                page_size=200,
-                company=fx.BETA.name,
-                filters={"company": fx.BETA.name},
-                user=fx.USER_MULTI,
-                ignore_permissions=1,
-            )
-        names = [item["name"] for item in page["items"]]
+            # Every page, so the result does not depend on how many orders the site holds.
+            for _ in range(1000):
+                page = frappe.call(
+                    "neuradix_manufacturing_erpnext.api.v1.work_orders",
+                    site=fx.SITE_A1,
+                    cursor=cursor,
+                    page_size=200,
+                    company=fx.BETA.name,
+                    filters={"company": fx.BETA.name},
+                    user=fx.USER_MULTI,
+                    ignore_permissions=1,
+                )
+                items.extend(page["items"])
+                cursor = page["next_cursor"]
+                if not cursor:
+                    break
+            else:
+                self.fail("pagination did not terminate")
+        names = [item["name"] for item in items]
         self.assertIn(a1.name, names)
         self.assertNotIn(b1.name, names)
-        self.assertEqual({item["company"] for item in page["items"]}, {fx.ALPHA.name})
+        self.assertEqual({item["company"] for item in items}, {fx.ALPHA.name})
 
 
 class TestFrappePermissionPaths(RealSiteTestCase):

@@ -1,19 +1,24 @@
-"""Registry of command operations available on this ERP instance (EN-02).
+"""Registry of command operations available on this ERP instance (EN-02, EN-03).
 
-No production operation exists yet: stock and production posting arrive with EN-03. The only
-operation is the synthetic, test-only ``neuradix.test.synthetic_effect``, registered solely when
-the site configuration sets both ``allow_tests`` and ``neuradix_enable_synthetic_commands``.
+No operation is certified for production use yet. Two are registered on test configurations only:
+the synthetic ``neuradix.test.synthetic_effect`` when the site configuration sets both
+``allow_tests`` and ``neuradix_enable_synthetic_commands``, and output posting
+(``neuradix.erpnext.record_production_output``, ``integration.output_posting``) when it sets both
+``allow_tests`` and ``neuradix_enable_output_posting``. Production posting waits for Kevin's
+go-ahead and the capability gate.
 
 An operation is an object with ``command_type``, ``payload_schema``, ``validate_payload(payload)``
-and ``apply(context)``. ``validate_payload`` refuses every JSON value it does not accept with
-``InvalidCommand`` (check types before using a value: any other exception answers 500, which a
-caller must treat as an unknown outcome). ``apply`` runs inside the request's transaction under a
+and ``apply(context)``, and optionally ``requires_poster`` (submitting it needs the Poster role).
+``validate_payload`` refuses every JSON value it does not accept with ``InvalidCommand`` (check
+types before using a value: any other exception answers 500, which a caller must treat as an
+unknown outcome). ``apply`` runs inside the request's transaction under a
 savepoint, as the integration user, and returns ``(result, native_refs)``. It never commits, rolls
 back or runs DDL (an implicit commit would persist the claim without the effect's outcome). It
 signals a durable rejection by raising ``CommandRejected(code)``; the command layer, not the
 operation, then rolls back to the savepoint, which removes its database work, drops the commit work
 it queued (callbacks, realtime events, webhooks) and runs the rollback watchers it registered, such
-as Frappe's document cache invalidation (``commands.discard_work_since``). It raises before doing
+as Frappe's document cache invalidation (``commands.discard_work_since``). A transient conflict
+that must record nothing is signalled with ``CommandRetryable``. It raises before doing
 anything that this cannot undo: files, external calls, immediately enqueued jobs, and Redis other
 than what the watchers clear. Saving a document with global-search fields queues its entry in Redis
 at once, which no rollback removes: an operation that can refuse after such a save keeps global
@@ -46,13 +51,17 @@ def synthetic_commands_enabled():
 
 
 def production_operations():
-    """Operations certified for production use. None until EN-03."""
+    """Operations certified for production use. None until the capability gate is met."""
     return ()
 
 
 def available_operations():
     """``{(command_type, payload_schema): operation}`` for this ERP instance, read per request."""
+    from neuradix_manufacturing_erpnext.integration import output_posting
+
     operations = list(production_operations())
+    if output_posting.output_posting_enabled():
+        operations.append(output_posting.OPERATION)
     if synthetic_commands_enabled():
         from neuradix_manufacturing_erpnext.tests.synthetic_operation import OPERATION
 

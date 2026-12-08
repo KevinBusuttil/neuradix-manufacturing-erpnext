@@ -11,7 +11,7 @@ class CapabilityTests(unittest.TestCase):
     def test_reads_and_outcome_discovery_only(self):
         result = describe_capabilities()
         self.assertEqual(result["maturity"], "development")
-        self.assertEqual(result["contract_version"], "0.5.0-draft")
+        self.assertEqual(result["contract_version"], "0.6.0-draft")
         self.assertTrue(result["operations"]["read_work_orders"])
         self.assertTrue(result["operations"]["discover_command_outcome"])
         self.assertEqual(

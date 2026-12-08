@@ -13,6 +13,7 @@ from frappe.utils import add_to_date, flt, now_datetime
 from neuradix_manufacturing_erpnext.integration.constants import (
     INTEGRATION_ROLE,
     OPERATOR_ROLE,
+    POSTER_ROLE,
     PRINCIPAL_DOCTYPE,
     SITE_DOCTYPE,
 )
@@ -21,6 +22,9 @@ UOM = "Kg"
 FG_ITEM = "NX-TEST-FG-01"
 RM_ITEM = "NX-TEST-RM-01"
 RM_ITEM_2 = "NX-TEST-RM-02"
+# Output posting (EN-03): a batch-tracked finished item with an expiry derived from shelf life.
+LOT_ITEM = "NX-TEST-FG-LOT"
+LOT_SHELF_LIFE_DAYS = 30
 OPERATION = "NX Test Blending"
 WORKSTATION = "NX Test Blender"
 
@@ -61,6 +65,13 @@ USER_OP_DISABLED = "nx-op-disabled@example.test"  # operator whose principal rec
 USER_OP_DISABLED_USER = "nx-op-disabled-user@example.test"  # operator whose User is disabled
 USER_OP_EXTRA = "nx-op-extra@example.test"  # operator principal that later gained Stock User
 OPERATOR_ROLES = [INTEGRATION_ROLE, OPERATOR_ROLE]
+# Output posting (EN-03) principals hold the Reader, Operator and Poster roles.
+USER_POST_A1 = "nx-post-a1@example.test"  # poster for NXT-A1
+USER_POST_B1 = "nx-post-b1@example.test"  # poster for NXT-B1 (other Company)
+# Reader and Poster without Operator, with a principal record: the role rule alone denies it.
+USER_POST_NO_OP = "nx-post-noop@example.test"
+POSTER_ROLES = [INTEGRATION_ROLE, OPERATOR_ROLE, POSTER_ROLE]
+POSTER_USERS = (USER_POST_A1, USER_POST_B1, USER_POST_NO_OP)
 OPERATOR_USERS = (
     USER_OP_A1,
     USER_OP_A1_ROTATED,
@@ -78,6 +89,7 @@ FIXTURE_USERS = (
     USER_PLAIN,
     USER_MFG,
     *OPERATOR_USERS,
+    *POSTER_USERS,
 )
 
 WIP = "WIP"
@@ -139,6 +151,55 @@ def ensure_operator_fixtures():
         frappe.db.set_value("User", user, "enabled", int(user != USER_OP_DISABLED_USER))
 
 
+def ensure_posting_fixtures(stock="100000"):
+    """Batch item, its BOM, poster principals and raw material in each company's Stores; commits."""
+    ensure_base_fixtures()
+    ensure_item(LOT_ITEM, "NX Test Lot Blend", batch=True)
+    ensure_bom(ALPHA, [(RM_ITEM, "2")], item=LOT_ITEM)
+    ensure_user(USER_POST_A1, POSTER_ROLES)
+    ensure_principal(USER_POST_A1, [SITE_A1])
+    ensure_user(USER_POST_B1, POSTER_ROLES)
+    ensure_principal(USER_POST_B1, [SITE_B1])
+    ensure_user(USER_POST_NO_OP, [INTEGRATION_ROLE, POSTER_ROLE])
+    ensure_principal(USER_POST_NO_OP, [SITE_A1])
+    for company in (ALPHA, BETA):
+        for item_code in (RM_ITEM, RM_ITEM_2):
+            ensure_stock(company, item_code, stock)
+    frappe.db.commit()
+    for user in POSTER_USERS:
+        frappe.clear_cache(user=user)
+
+
+def ensure_stock(company, item_code, minimum):
+    """At least ``minimum`` of ``item_code`` in the company's Stores (a Material Receipt)."""
+    warehouse = company.warehouse("Stores")
+    current = flt(
+        frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty")
+    )
+    if current >= flt(minimum):
+        return
+    entry = frappe.get_doc(
+        {
+            "doctype": "Stock Entry",
+            "stock_entry_type": "Material Receipt",
+            "purpose": "Material Receipt",
+            "company": company.name,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": flt(minimum) - current,
+                    "t_warehouse": warehouse,
+                    "basic_rate": 10,
+                    "uom": UOM,
+                    "conversion_factor": 1,
+                }
+            ],
+        }
+    )
+    entry.insert()
+    entry.submit()
+
+
 def ensure_uom(name):
     if not frappe.db.exists("UOM", name):
         frappe.get_doc({"doctype": "UOM", "uom_name": name, "must_be_whole_number": 0}).insert()
@@ -191,22 +252,28 @@ def ensure_site(site_id, company, root):
     ).insert()
 
 
-def ensure_item(code, item_name):
+def ensure_item(code, item_name, batch=False):
     if frappe.db.exists("Item", code):
         return
     group = "Products" if frappe.db.exists("Item Group", "Products") else "All Item Groups"
-    frappe.get_doc(
-        {
-            "doctype": "Item",
-            "item_code": code,
-            "item_name": item_name,
-            "item_group": group,
-            "stock_uom": UOM,
-            "is_stock_item": 1,
-            "include_item_in_manufacturing": 1,
-            "valuation_rate": 10,
-        }
-    ).insert()
+    item = {
+        "doctype": "Item",
+        "item_code": code,
+        "item_name": item_name,
+        "item_group": group,
+        "stock_uom": UOM,
+        "is_stock_item": 1,
+        "include_item_in_manufacturing": 1,
+        "valuation_rate": 10,
+    }
+    if batch:
+        item.update(
+            has_batch_no=1,
+            create_new_batch=0,
+            has_expiry_date=1,
+            shelf_life_in_days=LOT_SHELF_LIFE_DAYS,
+        )
+    frappe.get_doc(item).insert()
 
 
 def ensure_operation():
@@ -220,23 +287,23 @@ def ensure_operation():
         ).insert()
 
 
-def boms(company):
+def boms(company, item=FG_ITEM):
     return frappe.get_all(
         "BOM",
-        filters={"item": FG_ITEM, "company": company.name, "docstatus": 1},
+        filters={"item": item, "company": company.name, "docstatus": 1},
         pluck="name",
         order_by="creation asc",
     )
 
 
-def ensure_bom(company, materials, index=1, default=True, with_operation=False):
-    existing = boms(company)
+def ensure_bom(company, materials, index=1, default=True, with_operation=False, item=FG_ITEM):
+    existing = boms(company, item)
     if len(existing) >= index:
         return existing[index - 1]
     bom = frappe.get_doc(
         {
             "doctype": "BOM",
-            "item": FG_ITEM,
+            "item": item,
             "company": company.name,
             "currency": "USD",
             "quantity": 1,
@@ -293,18 +360,20 @@ def ensure_principal(user, sites, enabled=1):
     return doc
 
 
-def make_work_order(site_id, qty="12.5", bom_index=1, submit=True, skip_transfer=False, **extra):
+def make_work_order(
+    site_id, qty="12.5", bom_index=1, submit=True, skip_transfer=False, item=FG_ITEM, **extra
+):
     """Create an order whose WIP and Target warehouses lie inside ``site_id``'s subtree."""
     company, _plant = SITES[site_id]
     wo = frappe.new_doc("Work Order")
     wo.update(
         {
-            "production_item": FG_ITEM,
-            "bom_no": boms(company)[bom_index - 1],
+            "production_item": item,
+            "bom_no": boms(company, item)[bom_index - 1],
             "company": company.name,
             "qty": flt(qty),
             # ERPNext's own test helper sets this too; the desk client normally fetches it.
-            "stock_uom": frappe.db.get_value("Item", FG_ITEM, "stock_uom"),
+            "stock_uom": frappe.db.get_value("Item", item, "stock_uom"),
             "fg_warehouse": site_warehouse(site_id, FG),
             "wip_warehouse": None if skip_transfer else site_warehouse(site_id, WIP),
             "skip_transfer": int(skip_transfer),
@@ -324,7 +393,7 @@ def make_work_order(site_id, qty="12.5", bom_index=1, submit=True, skip_transfer
     return wo
 
 
-def make_plan_orders(site_id, planned="10", quantities=("6", "4")):
+def make_plan_orders(site_id, planned="10", quantities=("6", "4"), bom_index=1, **order_extra):
     """A submitted Production Plan with one row for the test item and submitted orders on it."""
     company, _plant = SITES[site_id]
     plan = frappe.get_doc(
@@ -339,7 +408,7 @@ def make_plan_orders(site_id, planned="10", quantities=("6", "4")):
         "po_items",
         {
             "item_code": FG_ITEM,
-            "bom_no": boms(company)[0],
+            "bom_no": boms(company)[bom_index - 1],
             "planned_qty": flt(planned),
             "warehouse": site_warehouse(site_id, FG),
             "planned_start_date": now_datetime(),
@@ -350,7 +419,14 @@ def make_plan_orders(site_id, planned="10", quantities=("6", "4")):
     plan.submit()
     row = plan.po_items[0].name
     orders = [
-        make_work_order(site_id, qty=qty, production_plan=plan.name, production_plan_item=row)
+        make_work_order(
+            site_id,
+            qty=qty,
+            bom_index=bom_index,
+            production_plan=plan.name,
+            production_plan_item=row,
+            **order_extra,
+        )
         for qty in quantities
     ]
     return plan, row, orders

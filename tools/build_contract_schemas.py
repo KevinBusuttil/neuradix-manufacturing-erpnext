@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-CONTRACT_VERSION = "0.5.0-draft"
+CONTRACT_VERSION = "0.6.0-draft"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "neuradix_manufacturing_erpnext" / "contracts"
 BASE_ID = "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/"
@@ -43,8 +43,14 @@ INSTANT = (
     r"(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
 )
 FINGERPRINT = r"^wo1:[0-9a-f]{64}$"
-# A lot code: 1-140 characters, no control characters, no leading or trailing white space.
-LOT_CODE = r"^[^\s\x00-\x1f\x7f]([^\x00-\x1f\x7f]{0,138}[^\s\x00-\x1f\x7f])?$"
+# A lot code: 1-140 characters, no control characters (C0, DEL, C1), no '<' or '>' (Frappe refuses
+# them in a document name and sanitizes text holding them), no leading or trailing white space.
+# White space is ECMAScript's \s spelled out, so every regex dialect reads it alike (Python's and
+# Rust's \s differ from it). Identical to integration/output_request.py LOT_CODE_PATTERN.
+LOT_WHITE_SPACE = r"\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+LOT_REFUSED = r"\x00-\x1f\x7f-\x9f<>"
+LOT_EDGE = f"[^{LOT_WHITE_SPACE}{LOT_REFUSED}]"
+LOT_CODE = f"^{LOT_EDGE}([^{LOT_REFUSED}]{{0,138}}{LOT_EDGE})?$"
 OUTPUT_COMMAND_TYPE = "neuradix.erpnext.record_production_output"
 OUTPUT_PAYLOAD_SCHEMA = OUTPUT_COMMAND_TYPE + ".v1"
 OUTPUT_REJECTION_CODES = [
@@ -55,6 +61,7 @@ OUTPUT_REJECTION_CODES = [
     "intent_expired",
     "location_mismatch",
     "loss_mismatch",
+    "lot_date_in_future",
     "lot_expired",
     "lot_policy_mismatch",
     "order_cancelled",
@@ -629,8 +636,9 @@ def capabilities():
                     },
                     "posting_access": {
                         "type": "boolean",
-                        "description": "The principal holds the posting role (EN-03); never "
-                        "true before the posting operation exists.",
+                        "description": "The principal holds the Poster role (EN-03): it may "
+                        "submit neuradix.erpnext.record_production_output where that command type "
+                        "is listed.",
                     },
                 }
             )

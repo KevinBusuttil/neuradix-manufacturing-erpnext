@@ -1,0 +1,28 @@
+{
+  "contract_version": "0.6.0-draft",
+  "generated_at": "2026-12-08T08:02:06.458154-05:00",
+  "key": "fbd2efcc-bb8a-44fe-8222-5012f8684fcf",
+  "output": {
+    "amended_by": null,
+    "batch": null,
+    "finished_quantity": null,
+    "posted_at": null,
+    "process_loss_quantity": null,
+    "rows": [],
+    "state": "deleted",
+    "stock_entry": "MAT-STE-2026-00079",
+    "version": null,
+    "work_order": null
+  },
+  "schema": "neuradix.erpnext.production_output.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  }
+}

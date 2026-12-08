@@ -16,6 +16,7 @@ from neuradix_manufacturing_erpnext.integration.command_errors import Unsupporte
 from neuradix_manufacturing_erpnext.integration.constants import (
     INTEGRATION_ROLE,
     OPERATOR_ROLE,
+    POSTER_ROLE,
     PRINCIPAL_DOCTYPE,
     RECEIPT_DOCTYPE,
     SCHEMA_CAPABILITIES,
@@ -30,7 +31,12 @@ from neuradix_manufacturing_erpnext.tests import synthetic_operation as syntheti
 from neuradix_manufacturing_erpnext.tests.base import RealSiteTestCase
 
 SYNTHETIC = {"command_type": synthetic.COMMAND_TYPE, "payload_schema": synthetic.PAYLOAD_SCHEMA}
-FLAGS_ON = {"allow_tests": 1, "neuradix_enable_synthetic_commands": 1}
+# The output type's own flag is off here; test_output_posting covers its listing.
+FLAGS_ON = {
+    "allow_tests": 1,
+    "neuradix_enable_synthetic_commands": 1,
+    "neuradix_enable_output_posting": 0,
+}
 
 
 def new_key():
@@ -223,9 +229,9 @@ class TestOperationRegistry(RealSiteTestCase):
     def test_synthetic_operation_requires_both_configuration_flags(self):
         cases = {
             "both": (FLAGS_ON, [SYNTHETIC]),
-            "allow_tests only": ({"allow_tests": 1, "neuradix_enable_synthetic_commands": 0}, []),
-            "flag only": ({"allow_tests": 0, "neuradix_enable_synthetic_commands": 1}, []),
-            "neither": ({"allow_tests": 0, "neuradix_enable_synthetic_commands": 0}, []),
+            "allow_tests only": (dict(FLAGS_ON, neuradix_enable_synthetic_commands=0), []),
+            "flag only": (dict(FLAGS_ON, allow_tests=0), []),
+            "neither": (dict(FLAGS_ON, allow_tests=0, neuradix_enable_synthetic_commands=0), []),
         }
         for label, (conf, expected) in cases.items():
             with self.subTest(case=label), patch.dict(frappe.local.conf, conf):
@@ -242,7 +248,7 @@ class TestOperationRegistry(RealSiteTestCase):
         key = new_key()
         command = {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.5.0-draft",
+            "contract_version": "0.6.0-draft",
             "key": key,
             "generation": 1,
             "site": fx.SITE_A1,
@@ -472,8 +478,13 @@ class TestOperatorInstall(RealSiteTestCase):
         ensure_integration_access()
         self.assertFalse(frappe.get_all("Custom DocPerm", filters={"role": OPERATOR_ROLE}))
 
-    def test_uninstall_disables_both_roles(self):
+    def test_uninstall_disables_the_roles_and_returns_posting_doctypes_to_standard(self):
         remove_integration_access()
-        for role in (INTEGRATION_ROLE, OPERATOR_ROLE):
+        for role in (INTEGRATION_ROLE, OPERATOR_ROLE, POSTER_ROLE):
             with self.subTest(role=role):
                 self.assertEqual(frappe.db.get_value("Role", role, "disabled"), 1)
+        self.assertFalse(frappe.get_all("Custom DocPerm", filters={"role": POSTER_ROLE}))
+        for doctype in ("Stock Entry", "Serial and Batch Bundle", "BOM"):
+            with self.subTest(doctype=doctype):
+                # Only the standard rows installing copied were left: back to standard.
+                self.assertFalse(frappe.get_all("Custom DocPerm", filters={"parent": doctype}))

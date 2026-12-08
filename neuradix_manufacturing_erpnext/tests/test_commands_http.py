@@ -29,10 +29,17 @@ import frappe
 from frappe.app import application
 from werkzeug.test import Client
 
-from neuradix_manufacturing_erpnext.integration import canonical, commands, operations
+from neuradix_manufacturing_erpnext.integration import (
+    canonical,
+    commands,
+    operations,
+    output_posting,
+)
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
     FENCE_KEY_WAIT_SECONDS,
+    OUTPUT_COMMAND_TYPE,
+    OUTPUT_PAYLOAD_SCHEMA,
     RECEIPT_DOCTYPE,
     SCHEMA_CAPABILITIES,
     SCHEMA_COMMAND_OUTCOME,
@@ -839,7 +846,10 @@ class TestCommandHttp(RealSiteTestCase):
 
     def test_synthetic_operation_is_unavailable_without_its_configuration(self):
         command = make_command()
-        with patch.object(operations, "synthetic_commands_enabled", return_value=False):
+        with (
+            patch.object(operations, "synthetic_commands_enabled", return_value=False),
+            patch.object(output_posting, "output_posting_enabled", return_value=False),
+        ):
             refused = self.submit(command)
             caps = self.start("capabilities", "GET").result()
         self.assert_error(refused, 417, "UnsupportedCommandType")
@@ -857,10 +867,19 @@ class TestCommandHttp(RealSiteTestCase):
         self.assert_contract(message, SCHEMA_CAPABILITIES)
         self.assertTrue(message["principal"]["command_access"])
         self.assertTrue(message["operations"]["discover_command_outcome"])
+        # The test site enables both test-only types; an Operator without the Poster role sees
+        # the output type listed but may not submit it (posting_access false).
         self.assertEqual(
             message["commands"]["command_types"],
-            [{"command_type": synthetic.COMMAND_TYPE, "payload_schema": synthetic.PAYLOAD_SCHEMA}],
+            [
+                {"command_type": OUTPUT_COMMAND_TYPE, "payload_schema": OUTPUT_PAYLOAD_SCHEMA},
+                {
+                    "command_type": synthetic.COMMAND_TYPE,
+                    "payload_schema": synthetic.PAYLOAD_SCHEMA,
+                },
+            ],
         )
+        self.assertFalse(message["principal"]["posting_access"])
         self.capture("capabilities_operator", caps)
 
     # Routes -------------------------------------------------------------------------------------

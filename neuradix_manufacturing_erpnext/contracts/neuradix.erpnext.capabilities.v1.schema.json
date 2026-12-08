@@ -24,7 +24,7 @@
       "const": "neuradix.erpnext.capabilities.v1"
     },
     "contract_version": {
-      "const": "0.5.0-draft"
+      "const": "0.6.0-draft"
     },
     "maturity": {
       "enum": [
@@ -214,7 +214,7 @@
             },
             "posting_access": {
               "type": "boolean",
-              "description": "The principal holds the posting role (EN-03); never true before the posting operation exists."
+              "description": "The principal holds the Poster role (EN-03): it may submit neuradix.erpnext.record_production_output where that command type is listed."
             }
           }
         },

@@ -25,7 +25,7 @@ class CanonicalJsonTests(unittest.TestCase):
     def test_published_vectors(self):
         document = load_vectors()
         self.assertEqual(document["schema"], "neuradix.erpnext.command_hash_vectors.v1")
-        self.assertEqual(document["contract_version"], "0.5.0-draft")
+        self.assertEqual(document["contract_version"], "0.6.0-draft")
         self.assertEqual(document["algorithm"], "sha256-canonical-v1")
         self.assertGreaterEqual(len(document["vectors"]), 6)
         for vector in document["vectors"]:
@@ -132,7 +132,7 @@ class CanonicalJsonTests(unittest.TestCase):
 def valid_command(**changes):
     command = {
         "schema": "neuradix.erpnext.command_request.v1",
-        "contract_version": "0.5.0-draft",
+        "contract_version": "0.6.0-draft",
         "key": "0190a6f2-7c1e-7b3a-9f00-1d2e3f4051aa",
         "generation": 1,
         "site": "NXT-A1",

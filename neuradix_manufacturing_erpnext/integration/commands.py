@@ -278,7 +278,7 @@ def discard_work_since(snapshot):
 # Receipts -----------------------------------------------------------------------------------
 
 
-def _read_receipt(key):
+def read_receipt(key):
     """The latest committed receipt (READ COMMITTED, non-locking) or None."""
     return frappe.db.get_value(RECEIPT_DOCTYPE, key, RECEIPT_COLUMNS, as_dict=True)
 
@@ -347,7 +347,7 @@ def receipt_contract(receipt, zone):
     }
 
 
-def _envelope(schema_id, site, key):
+def envelope(schema_id, site, key):
     zone_name = frappe.utils.get_system_timezone()
     zone = ser.system_zone(zone_name)
     return zone, {
@@ -361,7 +361,7 @@ def _envelope(schema_id, site, key):
 
 
 def _answer(schema_id, site, key, receipt, **members):
-    zone, body = _envelope(schema_id, site, key)
+    zone, body = envelope(schema_id, site, key)
     body.update(members)
     body["receipt"] = None if receipt is None else receipt_contract(receipt, zone)
     return body
@@ -376,6 +376,8 @@ def submit(command):
     request = cr.parse_command(command)
     site = principal.site(request.site)
     operation = operations.resolve(request.command_type, request.payload_schema)
+    if getattr(operation, "requires_poster", False):
+        identity.require_poster(principal)
     operation.validate_payload(request.payload)
     with command_transaction(SUBMIT_KEY_WAIT_SECONDS) as transaction:
         outcome, replayed, receipt = _submit(request, site, principal, operation, transaction)
@@ -403,7 +405,7 @@ def _submit(request, site, principal, operation, transaction):
 
 def _submit_existing(request, site, principal, operation, transaction):
     # The insert waited for any transaction holding the key, so this sees its committed outcome.
-    stored = _read_receipt(request.key)
+    stored = read_receipt(request.key)
     if stored is None or stored.status == RECEIPT_APPLYING:
         raise CommandKeyBusy()  # not reachable: receipts are never deleted or left applying
     decided = _decide_existing(stored, request, site)
@@ -451,10 +453,12 @@ def _apply(receipt, request, site, principal, operation, before):
     claimed_as = receipt.status
     try:
         _record(receipt, operation, context, claimed_as)
-    except KEY_WAIT_ERRORS as exc:
+    except (*KEY_WAIT_ERRORS, CommandRetryable) as exc:
         # command_transaction rolls the whole transaction back, receipt claim included. The
         # effect's messages are not part of the answer.
         frappe.clear_messages()
+        if isinstance(exc, CommandRetryable):
+            raise
         raise CommandRetryable() from exc
     _commit(receipt, before)
     return receipt.status, False, receipt
@@ -527,7 +531,7 @@ def _fence(key, generation, site, principal):
         _commit(receipt, None)
         return RECEIPT_FENCED, receipt
 
-    stored = _read_receipt(key)
+    stored = read_receipt(key)
     if stored is None or stored.status == RECEIPT_APPLYING:
         _rollback()
         return FENCE_IN_PROGRESS, None
@@ -578,7 +582,7 @@ def outcome(site_id, key):
     key = cr.command_key(key)
     site = principal.site(site_id)
     with command_transaction():
-        stored = _read_receipt(key)
+        stored = read_receipt(key)
     visible = (
         stored is not None
         and stored.site_id == site.site_id

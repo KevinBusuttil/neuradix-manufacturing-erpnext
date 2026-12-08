@@ -19,6 +19,10 @@ permission_query_conditions = {
 }
 has_permission = {"Work Order": f"{_permissions}.work_order_has_permission"}
 
+# Company transaction deletion (Transaction Deletion Record) keeps command receipts: a purged key
+# would let a late delivery apply as new (ADR-0010 O8).
+company_data_to_be_ignored = ["Neuradix Command Receipt"]
+
 # Over HTTP, integration principals may call only this app's v1 read methods.
 auth_hooks = ["neuradix_manufacturing_erpnext.integration.auth.restrict_integration_principals"]
 

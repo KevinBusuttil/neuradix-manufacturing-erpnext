@@ -51,6 +51,10 @@
     "exc_type": "DoesNotExistError",
     "http_status": 404
   },
+  "output_not_found": {
+    "exc_type": "OutputNotFound",
+    "http_status": 404
+  },
   "payload_hash_mismatch": {
     "exc_type": "PayloadHashMismatch",
     "http_status": 417

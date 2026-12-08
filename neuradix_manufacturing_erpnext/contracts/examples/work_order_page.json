@@ -1,6 +1,6 @@
 {
-  "contract_version": "0.5.0-draft",
-  "generated_at": "2026-12-08T06:14:16.429488-05:00",
+  "contract_version": "0.6.0-draft",
+  "generated_at": "2026-12-08T08:01:33.232352-05:00",
   "items": [
     {
       "actual_end_at": null,
@@ -11,10 +11,10 @@
       "erp_status": "Not Started",
       "expected_delivery_date": null,
       "lifecycle": "submitted",
-      "modified_at": "2026-12-08T06:14:14.504115-05:00",
-      "name": "MFG-WO-2026-00108",
-      "planned_end_at": "2026-12-08T10:46:06.906319-05:00",
-      "planned_start_at": "2026-12-08T06:14:14.406319-05:00",
+      "modified_at": "2026-12-08T08:01:31.556185-05:00",
+      "name": "MFG-WO-2026-00219",
+      "planned_end_at": "2026-12-08T12:33:23.936427-05:00",
+      "planned_start_at": "2026-12-08T08:01:31.436427-05:00",
       "production_item": {
         "item_code": "NX-TEST-FG-01",
         "item_name": "NX Test Finished Blend"
@@ -28,13 +28,13 @@
       },
       "references": {
         "material_request": null,
-        "production_plan": "MFG-PP-2026-00002",
+        "production_plan": "MFG-PP-2026-00012",
         "project": null,
         "sales_order": null
       },
       "status": "not_started",
       "stock_uom": "Kg",
-      "version": "2026-12-08 06:14:14.504115",
+      "version": "2026-12-08 08:01:31.556185",
       "warehouses": {
         "fg": "Plant A1 FG - NXA",
         "scrap": null,
@@ -51,10 +51,10 @@
       "erp_status": "Not Started",
       "expected_delivery_date": null,
       "lifecycle": "submitted",
-      "modified_at": "2026-12-08T06:14:14.611333-05:00",
-      "name": "MFG-WO-2026-00109",
-      "planned_end_at": "2026-12-08T08:06:44.599529-05:00",
-      "planned_start_at": "2026-12-08T06:14:14.599529-05:00",
+      "modified_at": "2026-12-08T08:01:31.668391-05:00",
+      "name": "MFG-WO-2026-00220",
+      "planned_end_at": "2026-12-08T09:54:01.657169-05:00",
+      "planned_start_at": "2026-12-08T08:01:31.657169-05:00",
       "production_item": {
         "item_code": "NX-TEST-FG-01",
         "item_name": "NX Test Finished Blend"
@@ -74,7 +74,7 @@
       },
       "status": "not_started",
       "stock_uom": "Kg",
-      "version": "2026-12-08 06:14:14.611333",
+      "version": "2026-12-08 08:01:31.668391",
       "warehouses": {
         "fg": "Plant A1 FG - NXA",
         "scrap": null,
@@ -91,10 +91,10 @@
       "erp_status": "Stopped",
       "expected_delivery_date": null,
       "lifecycle": "submitted",
-      "modified_at": "2026-12-08T06:14:14.682009-05:00",
-      "name": "MFG-WO-2026-00110",
-      "planned_end_at": "2026-12-09T07:14:14.633206-05:00",
-      "planned_start_at": "2026-12-08T06:14:14.633206-05:00",
+      "modified_at": "2026-12-08T08:01:31.742749-05:00",
+      "name": "MFG-WO-2026-00221",
+      "planned_end_at": "2026-12-09T09:01:31.696092-05:00",
+      "planned_start_at": "2026-12-08T08:01:31.696092-05:00",
       "production_item": {
         "item_code": "NX-TEST-FG-01",
         "item_name": "NX Test Finished Blend"
@@ -114,7 +114,7 @@
       },
       "status": "stopped",
       "stock_uom": "Kg",
-      "version": "2026-12-08 06:14:14.682009",
+      "version": "2026-12-08 08:01:31.742749",
       "warehouses": {
         "fg": "Plant A1 FG - NXA",
         "scrap": null,
@@ -131,10 +131,10 @@
       "erp_status": "Cancelled",
       "expected_delivery_date": null,
       "lifecycle": "cancelled",
-      "modified_at": "2026-12-08T06:14:14.726284-05:00",
-      "name": "MFG-WO-2026-00111",
-      "planned_end_at": "2026-12-08T07:10:29.695218-05:00",
-      "planned_start_at": "2026-12-08T06:14:14.695218-05:00",
+      "modified_at": "2026-12-08T08:01:31.797350-05:00",
+      "name": "MFG-WO-2026-00222",
+      "planned_end_at": "2026-12-08T08:57:46.759467-05:00",
+      "planned_start_at": "2026-12-08T08:01:31.759467-05:00",
       "production_item": {
         "item_code": "NX-TEST-FG-01",
         "item_name": "NX Test Finished Blend"
@@ -154,7 +154,7 @@
       },
       "status": "cancelled",
       "stock_uom": "Kg",
-      "version": "2026-12-08 06:14:14.726284",
+      "version": "2026-12-08 08:01:31.797350",
       "warehouses": {
         "fg": "Plant A1 FG - NXA",
         "scrap": null,
