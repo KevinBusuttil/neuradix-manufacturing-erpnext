@@ -181,6 +181,7 @@ def _commit(receipt):
 class QueuedWork:
     callbacks: dict
     realtime: list | None
+    webhooks: int
 
 
 def _callback_managers():
@@ -193,31 +194,57 @@ def _callback_managers():
     }
 
 
+ROLLBACK_MANAGERS = ("before_rollback", "after_rollback")
+
+
 def queued_work():
-    """Snapshot of transaction callbacks and pending realtime events before an effect."""
+    """Snapshot of transaction callbacks, realtime events and webhooks queued before an effect."""
     log = getattr(frappe.local, "_realtime_log", None)
     return QueuedWork(
-        callbacks={name: len(manager._functions) for name, manager in _callback_managers().items()},
+        callbacks={name: len(manager) for name, manager in _callback_managers().items()},
         realtime=None if log is None else list(log),
+        webhooks=len(getattr(frappe.local, "_webhook_queue", None) or []),
     )
 
 
 def discard_work_since(snapshot):
-    """Drop callbacks and realtime events an effect queued after ``snapshot``.
+    """Undo what an effect queued after ``snapshot`` outside the rolled-back savepoint.
 
     Rolling back to a savepoint undoes the effect's database writes only. Work Frappe queued for
-    after the commit (realtime updates, ``enqueue_after_commit`` jobs, webhooks, flow triggers) and
-    callbacks it registered would otherwise still run when the rejection receipt commits.
+    after the commit (realtime updates, ``enqueue_after_commit`` jobs, webhooks, flow triggers)
+    would otherwise still run when the rejection receipt commits: it is dropped. Rollback watchers
+    the effect registered compensate work a savepoint cannot undo, such as the document cache
+    Frappe fills from uncommitted rows (``clear_document_cache``): they run now, as a full rollback
+    would run them (Frappe's own ``discard_side_effects_since`` does the same).
     """
-    for name, manager in _callback_managers().items():
-        functions = manager._functions
-        while len(functions) > snapshot.callbacks[name]:
-            functions.pop()
+    managers = _callback_managers()
+    compensations = []
+    for name, manager in managers.items():
+        detached = manager.cut(snapshot.callbacks[name])
+        if name in ROLLBACK_MANAGERS:
+            compensations.extend(detached)
     if snapshot.realtime is None:
         if hasattr(frappe.local, "_realtime_log"):
             del frappe.local._realtime_log
     else:
         frappe.local._realtime_log = list(snapshot.realtime)
+    if not snapshot.webhooks:
+        # The effect's first webhook registered the queue's flush, dropped above; removing the
+        # queue lets a later webhook in this request register it again.
+        if hasattr(frappe.local, "_webhook_queue"):
+            del frappe.local._webhook_queue
+    elif getattr(frappe.local, "_webhook_queue", None):
+        frappe.local._webhook_queue = frappe.local._webhook_queue[: snapshot.webhooks]
+    # Each runs even if one before it fails, so one failing watcher cannot leave another's cache
+    # stale; the first failure then fails the command (unknown outcome, transaction rolled back).
+    failure = None
+    for compensation in compensations:
+        try:
+            compensation()
+        except Exception as error:
+            failure = failure or error
+    if failure is not None:
+        raise failure
 
 
 # Receipts -----------------------------------------------------------------------------------

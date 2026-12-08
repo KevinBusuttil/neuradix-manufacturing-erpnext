@@ -364,6 +364,32 @@ class TestCommandHttp(RealSiteTestCase):
         self.capture("command_outcome_rejected", lookup)
         self.assertEqual(self.todos(command), 0)
 
+    def test_a_failing_rollback_watcher_fails_the_rejection_and_records_nothing(self):
+        # A rejected effect's watchers undo what the savepoint cannot (Frappe's document cache);
+        # if one fails, the outcome is unknown: nothing is recorded and the request can be resent.
+        command = make_command("reject")
+        ran = []
+        reject = synthetic.SyntheticEffect.apply
+
+        def apply_with_watchers(effect, context):
+            def failing():
+                ran.append("failing")
+                raise RuntimeError("rollback watcher failed")
+
+            frappe.db.before_rollback.add(failing)
+            frappe.db.after_rollback.add(lambda: ran.append("cache cleared"))
+            return reject(effect, context)
+
+        with patch.object(synthetic.SyntheticEffect, "apply", apply_with_watchers):
+            failed = self.submit(command)
+        self.assertEqual(failed.status, 500, failed.body)
+        self.assertEqual(ran, ["failing", "cache cleared"])  # each ran once, the later one too
+        self.assertIsNone(self.stored(command["key"]))
+        self.assertEqual(self.todos(command), 0)
+        self.assert_status(self.outcome(command["key"]), SCHEMA_COMMAND_OUTCOME, "not_found")
+        receipt = self.assert_result(self.submit(command), "rejected", False)
+        self.assertEqual(receipt["rejection_code"], synthetic.REJECTION_CODE)
+
     # Failures -----------------------------------------------------------------------------------
 
     def test_failures_persist_nothing_and_the_same_request_can_be_resent(self):

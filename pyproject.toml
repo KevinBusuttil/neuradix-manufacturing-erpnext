@@ -11,7 +11,7 @@ dynamic = ["version"]
 dependencies = []
 
 [tool.bench.frappe-dependencies]
-frappe = ">=16.0.0,<17.0.0"
+frappe = ">=16.51.0,<17.0.0"
 erpnext = ">=16.0.0,<17.0.0"
 
 [tool.ruff]

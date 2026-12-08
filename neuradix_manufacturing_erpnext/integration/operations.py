@@ -10,11 +10,15 @@ and ``apply(context)``. ``validate_payload`` refuses every JSON value it does no
 caller must treat as an unknown outcome). ``apply`` runs inside the request's transaction under a
 savepoint, as the integration user, and returns ``(result, native_refs)``. It never commits, rolls
 back or runs DDL (an implicit commit would persist the claim without the effect's outcome). It
-signals a durable rejection by raising ``CommandRejected(code)`` *before* doing anything that a
-database rollback cannot undo (files, Redis, external calls, immediately enqueued jobs): rolling
-back to the savepoint removes its database work and drops the commit callbacks it queued without
-running them (it does not run rollback watchers or trim Frappe's webhook queue; the first EN-03
-operation must account for both).
+signals a durable rejection by raising ``CommandRejected(code)``; the command layer, not the
+operation, then rolls back to the savepoint, which removes its database work, drops the commit work
+it queued (callbacks, realtime events, webhooks) and runs the rollback watchers it registered, such
+as Frappe's document cache invalidation (``commands.discard_work_since``). It raises before doing
+anything that this cannot undo: files, external calls, immediately enqueued jobs, and Redis other
+than what the watchers clear. Saving a document with global-search fields queues its entry in Redis
+at once, which no rollback removes: an operation that can refuse after such a save keeps global
+search off during the effect and queues the entries after commit
+(docs/validation/adr-0010-erpnext-2026-12-08.md).
 """
 
 from dataclasses import dataclass
