@@ -266,7 +266,7 @@ class TestOperationRegistry(RealSiteTestCase):
 
 class TestRejectedEffectWork(RealSiteTestCase):
     def counts(self):
-        return {name: len(m._functions) for name, m in commands._callback_managers().items()}
+        return {name: len(m) for name, m in commands._callback_managers().items()}
 
     def test_work_queued_by_a_rejected_effect_is_discarded(self):
         db = frappe.db
@@ -278,14 +278,39 @@ class TestRejectedEffectWork(RealSiteTestCase):
         ran = []
         db.after_commit.add(lambda: ran.append("after commit"))
         db.before_commit.add(lambda: ran.append("before commit"))
+        db.before_rollback.add(lambda: ran.append("before rollback"))
         db.after_rollback.add(lambda: ran.append("after rollback"))
         frappe.publish_realtime("neuradix_effect", {"n": 2}, after_commit=True)
         self.assertNotEqual(frappe.local._realtime_log, earlier_log)
         commands.discard_work_since(snapshot)
         self.assertEqual(frappe.local._realtime_log, earlier_log)
         self.assertEqual(self.counts(), snapshot.callbacks)
+        # Commit work is dropped; rollback watchers compensate the effect, once, in order.
+        self.assertEqual(ran, ["before rollback", "after rollback"])
         db.rollback()
-        self.assertEqual(ran, [])
+        self.assertEqual(ran, ["before rollback", "after rollback"])
+
+    def test_every_rollback_watcher_runs_when_one_fails(self):
+        db = frappe.db
+        db.rollback()
+        snapshot = commands.queued_work()
+        self.addCleanup(self.drop_work_since, snapshot)
+        ran = []
+
+        def failing(message):
+            def watcher():
+                ran.append(message)
+                raise RuntimeError(message)
+
+            return watcher
+
+        db.before_rollback.add(failing("first failure"))
+        db.after_rollback.add(failing("second failure"))
+        db.after_rollback.add(lambda: ran.append("cache cleared"))
+        with self.assertRaisesRegex(RuntimeError, "first failure"):
+            commands.discard_work_since(snapshot)
+        self.assertEqual(ran, ["first failure", "second failure", "cache cleared"])
+        self.assertEqual(self.counts(), snapshot.callbacks)
 
     def test_realtime_log_created_by_the_effect_is_removed(self):
         frappe.db.rollback()
@@ -296,6 +321,73 @@ class TestRejectedEffectWork(RealSiteTestCase):
         commands.discard_work_since(snapshot)
         self.assertFalse(hasattr(frappe.local, "_realtime_log"))
         self.assertEqual(self.counts(), snapshot.callbacks)
+
+    def test_a_rejected_effect_leaves_no_uncommitted_document_in_the_cache(self):
+        # A posting reads documents it has just changed through Frappe's Redis document cache;
+        # the savepoint rollback cannot remove that copy, only Frappe's rollback watcher can.
+        todo = frappe.get_doc({"doctype": "ToDo", "description": "neuradix committed"})
+        todo.insert(ignore_permissions=True)
+        frappe.db.commit()
+        self.addCleanup(self.delete_committed, "ToDo", todo.name)
+        frappe.get_cached_doc("ToDo", todo.name)
+        frappe.db.savepoint(commands.EFFECT_SAVEPOINT)
+        snapshot = commands.queued_work()
+        todo.description = "neuradix uncommitted"
+        todo.save(ignore_permissions=True)
+        cached = frappe.get_cached_doc("ToDo", todo.name)
+        self.assertEqual("neuradix uncommitted", cached.description)  # the hazard is real
+        frappe.db.rollback(save_point=commands.EFFECT_SAVEPOINT)
+        commands.discard_work_since(snapshot)
+        frappe.db.commit()
+        self.assertEqual("neuradix committed", frappe.get_cached_doc("ToDo", todo.name).description)
+
+    def test_webhooks_queued_by_a_rejected_effect_are_dropped(self):
+        from frappe.integrations.doctype.webhook import _add_webhook_to_queue
+
+        frappe.db.rollback()
+        self.assertFalse(getattr(frappe.local, "_webhook_queue", None))
+        self.addCleanup(self.forget_webhook_queue)
+        snapshot = commands.queued_work()
+        _add_webhook_to_queue(frappe._dict(name="effect hook"), frappe._dict(name="effect doc"))
+        self.assertEqual(self.counts()["after_commit"], snapshot.callbacks["after_commit"] + 1)
+        commands.discard_work_since(snapshot)
+        self.assertFalse(hasattr(frappe.local, "_webhook_queue"))
+        self.assertEqual(self.counts(), snapshot.callbacks)
+        # A later webhook in the same request queues its flush again.
+        _add_webhook_to_queue(frappe._dict(name="later hook"), frappe._dict(name="later doc"))
+        self.assertEqual(self.counts()["after_commit"], snapshot.callbacks["after_commit"] + 1)
+
+    def test_webhooks_queued_before_the_effect_are_kept(self):
+        from frappe.integrations.doctype.webhook import _add_webhook_to_queue
+
+        frappe.db.rollback()
+        self.addCleanup(self.forget_webhook_queue)
+        _add_webhook_to_queue(frappe._dict(name="earlier hook"), frappe._dict(name="earlier doc"))
+        snapshot = commands.queued_work()
+        _add_webhook_to_queue(frappe._dict(name="effect hook"), frappe._dict(name="effect doc"))
+        commands.discard_work_since(snapshot)
+        self.assertEqual(
+            ["earlier hook"], [entry.webhook.name for entry in frappe.local._webhook_queue]
+        )
+        self.assertEqual(self.counts(), snapshot.callbacks)  # the earlier flush stays queued
+
+    @staticmethod
+    def drop_work_since(snapshot):
+        # Without this, a regression that left the failing watchers queued would also fail tearDown.
+        for name, manager in commands._callback_managers().items():
+            manager.truncate(snapshot.callbacks[name])
+
+    @staticmethod
+    def forget_webhook_queue():
+        if hasattr(frappe.local, "_webhook_queue"):
+            del frappe.local._webhook_queue
+        frappe.db.rollback()
+
+    @staticmethod
+    def delete_committed(doctype, name):
+        frappe.db.rollback()
+        frappe.delete_doc(doctype, name, ignore_permissions=True, force=True)
+        frappe.db.commit()
 
 
 class TestCommandTransaction(RealSiteTestCase):

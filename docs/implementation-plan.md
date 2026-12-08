@@ -78,6 +78,11 @@ first, qualify v16 separately later).
   merged after it (Manufacturing PR #12); see [status](status.md#en-02-evidence-merged-in-pr-5-6-december-2026).
 - **EN-03 / MF-04:** only after those guarantees, implement and prove the first selected
   production posting flow, including duplicate delivery, lost-response recovery and reconciliation.
+  On 8 December 2026 Kevin asked for EN-03 (record finished output, Manufacturing's ADR-0010),
+  settled that record's business decisions the same day, and deferred Manufacturing's real-tablet
+  acceptance to the first complete output workflow, so it no longer blocks EN-03. The record's
+  ERPNext assumptions were checked first
+  ([validation record](validation/adr-0010-erpnext-2026-12-08.md)).
   Subsequent ERP connectors follow demonstrated customer needs and separate qualification.
 
 ## Scope and ownership

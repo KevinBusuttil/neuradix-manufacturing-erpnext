@@ -325,8 +325,10 @@ and restores both when it returns.
 4. Apply: under a savepoint the operation runs. An operation signals a **durable rejection** by
    raising `CommandRejected` with a stable code before any work that cannot be rolled back; the
    savepoint is rolled back, after-commit work the operation queued (callbacks, realtime events,
-   jobs enqueued after commit) is discarded, and the receipt is recorded as `rejected` with that
-   code. Any other failure rolls back the whole transaction, receipt included, and answers an error
+   webhooks, jobs enqueued after commit) is discarded, the rollback watchers it registered run (they
+   clear Frappe's document cache of rows the savepoint removed; all run even if one fails, and a
+   failure then rolls back the whole transaction as below), and the receipt is recorded as
+   `rejected` with that code. Any other failure rolls back the whole transaction, receipt included, and answers an error
    (500); the same request can be sent again.
 5. The method **commits explicitly** before it builds the answer. Frappe would otherwise serialize
    the answer before its own end-of-request commit, and a failing commit there (a `before_commit`

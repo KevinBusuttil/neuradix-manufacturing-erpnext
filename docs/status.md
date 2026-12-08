@@ -1,13 +1,14 @@
 # Current status and compatibility
 
-Updated: **6 December 2026**. Merged executable baseline `fb226ff` (PR #5, 6 December 2026;
-post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
+Updated: **8 December 2026** (ADR-0010 checks and one EN-02 fix, below; not merged). Merged
+executable baseline `fb226ff` (PR #5, 6 December 2026; post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
 EN-02 durable command receipts and outcome discovery (selected 5 December 2026), on
 **ERPNext v16 only** (Kevin's explicit decision of 29 November 2026; see the
 [plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
 contract `0.4.0-draft`, **development** maturity, evidence below. The previous baseline was
 `550f250` (PR #4, 30 November 2026; post-merge CI run 46370202590 passed), contract `0.3.0-draft`.
-The next increment is Kevin's selection. Not connector certification
+EN-03 (first output posting) is selected: Kevin accepted ADR-0010's business decisions for
+development on 8 December 2026. Not connector certification
 (EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
@@ -32,6 +33,21 @@ or certified by this decision.
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
+
+## ADR-0010 checks and a rejected effect's side effects (8 December 2026)
+
+Manufacturing's output-recording decision record (ADR-0010, then proposed; accepted for development
+the same day) was checked on a disposable
+v16.61.0 site on MariaDB 11.8.10: batch dates of a delayed posting, both backflush bases, the
+rights a posting needs, a refused posting's side effects and concurrent posting on one Production
+Plan. Results, reproduction and limits:
+[validation record](validation/adr-0010-erpnext-2026-12-08.md); probe in
+`tools/validation/adr0010`. One companion change followed: a durable rejection now runs the
+rollback watchers its effect registered and drops its webhooks (`commands.discard_work_since`), so
+a refused posting leaves no uncommitted document in Frappe's cache; every watcher runs even if one
+fails. The tests fail when any part is removed (six mutations). A refused save's global-search
+entry stays queued in Redis, as after any Frappe rollback; ADR-0010 proposes how EN-03 avoids it.
+No posting operation exists; `post_production` stays false.
 
 ## EN-02 evidence (merged in PR #5, 6 December 2026)
 
@@ -103,9 +119,9 @@ CI=1 NEURADIX_CONTRACT_CAPTURE_DIR=<dir> bench --site test.localhost run-tests -
   hashed payload whose `behaviour` was a list or object. The HTTP validation test now sends nine
   such payloads (each 417, nothing recorded); a mutation reverting the fix fails it. The other 8
   were refuted for EN-02 (no reachable failure today); the operation rules they motivate for EN-03
-  are now stated in `integration/operations.py`: `apply` never commits, rolls back or runs DDL, and
-  a durable rejection drops queued commit callbacks without running rollback watchers or trimming
-  Frappe's webhook queue, which the first posting operation must handle. The capabilities schema
+  are now stated in `integration/operations.py`: `apply` never commits, rolls back or runs DDL; a
+  durable rejection then dropped queued commit callbacks without running rollback watchers or
+  trimming Frappe's webhook queue (fixed on 8 December 2026, see below). The capabilities schema
   now describes `command_types` as unique pairs sorted by the pair, as implemented. After the fix:
   real-site suite 107 tests OK, ruff, schema check and 41 unit tests clean.
 - **Manufacturing consumer** (Manufacturing PR #12, merged after this one at `6b8a441`; vendored
@@ -226,8 +242,9 @@ required-app GitHub lookup locally (`erpnext` → `frappe/erpnext`). CI performs
 
 Qualified test target: Frappe v16.61.0 / ERPNext v16.61.0 only, with exact tags
 pinned in CI (Python 3.14, Node 24, MariaDB 11.8, Redis 7). v15 is no longer supported: the
-package dependency ranges are `>=16.0.0,<17.0.0`, which permit development installation on other
-v16 releases without certifying them.
+package dependency ranges are Frappe `>=16.51.0,<17.0.0` (the command layer uses
+`CallbackManager.cut`, added in v16.51.0) and ERPNext `>=16.0.0,<17.0.0`, which permit development
+installation on other v16 releases without certifying them.
 
 Contract 0.4.0-draft (EN-02, merged in PR #5) replaces 0.3.0-draft: command methods, the Operator role, four
 command schemas and the capability additions; read payloads change only in `contract_version`.
