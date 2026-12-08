@@ -19,6 +19,7 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     INTEGRATION_ROLES,
     NOT_PERMITTED_MESSAGE,
     OPERATOR_ROLE,
+    POSTER_ROLE,
     PRINCIPAL_DOCTYPE,
     PRINCIPAL_SITE_DOCTYPE,
 )
@@ -30,6 +31,8 @@ class Principal:
     sites: dict = field(default_factory=dict)
     # Holds the Operator role: may submit, fence and look up command receipts (EN-02).
     operator: bool = False
+    # Holds the Poster role too: may submit output postings (EN-03).
+    poster: bool = False
 
     def site(self, site_id):
         """Return an authorized site. Unknown, disabled and unauthorized sites look identical."""
@@ -42,9 +45,7 @@ class Principal:
             "user": self.user,
             "sites": [self.sites[key].as_contract() for key in sorted(self.sites)],
             "command_access": self.operator,
-            # The posting role arrives with EN-03's posting operation; until then no principal
-            # may hold it (any role beyond Reader and Operator disqualifies a principal).
-            "posting_access": False,
+            "posting_access": self.poster,
         }
 
 
@@ -54,7 +55,7 @@ def deny():
 
 
 def holds_integration_role(user):
-    """True for a user holding the Reader or Operator role (route restriction applies)."""
+    """True for a user holding the Reader, Operator or Poster role (route restriction applies)."""
     if user in (None, "", "Guest", "Administrator"):
         return False
     return bool(INTEGRATION_ROLES & set(frappe.get_roles(user)))
@@ -78,8 +79,10 @@ def is_bootstrap_administrator(user):
 def resolve_principal(user=None):
     """Return the active principal for ``user`` or raise ``frappe.PermissionError``.
 
-    A principal holds the Reader role, optionally the Operator role, and no other role. The
-    Operator role alone does not make a user a principal.
+    A principal holds the Reader role, optionally the Operator role, optionally (with the
+    Operator role) the Poster role, and no other role. Neither the Operator nor the Poster role
+    makes a user a principal on its own, and the Poster role without the Operator role
+    disqualifies it.
     """
     user = user or frappe.session.user
     if user in (None, "", "Guest", "Administrator"):
@@ -88,6 +91,8 @@ def resolve_principal(user=None):
     if INTEGRATION_ROLE not in roles:
         deny()
     if disallowed_roles(user):
+        deny()
+    if POSTER_ROLE in roles and OPERATOR_ROLE not in roles:
         deny()
     if not frappe.db.get_value("User", user, "enabled"):
         deny()
@@ -107,7 +112,9 @@ def resolve_principal(user=None):
         site = scope.load_site(site_id)
         if site is not None:
             sites[site.site_id] = site
-    return Principal(user=user, sites=sites, operator=OPERATOR_ROLE in roles)
+    return Principal(
+        user=user, sites=sites, operator=OPERATOR_ROLE in roles, poster=POSTER_ROLE in roles
+    )
 
 
 def require_principal():
@@ -122,3 +129,9 @@ def require_operator(user=None):
     if not principal.operator:
         deny()
     return principal
+
+
+def require_poster(principal):
+    """Deny a principal without the Poster role (checked before anything is recorded)."""
+    if not principal.poster:
+        deny()

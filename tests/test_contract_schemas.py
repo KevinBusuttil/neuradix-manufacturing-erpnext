@@ -19,6 +19,7 @@ OUTPUT_TYPE = "neuradix.erpnext.record_production_output"
 EXAMPLES = {
     "capabilities.json": "neuradix.erpnext.capabilities.v1",
     "capabilities_operator.json": "neuradix.erpnext.capabilities.v1",
+    "capabilities_poster.json": "neuradix.erpnext.capabilities.v1",
     "work_order_page.json": "neuradix.erpnext.work_order_page.v1",
     "work_order_detail.json": "neuradix.erpnext.work_order_detail.v1",
     "work_order_deletion_page.json": "neuradix.erpnext.work_order_deletion_page.v1",
@@ -26,6 +27,8 @@ EXAMPLES = {
     "command_result_replayed.json": RESULT,
     "command_result_rejected.json": RESULT,
     "command_result_fenced.json": RESULT,
+    "command_result_output_committed.json": RESULT,
+    "command_result_output_lot.json": RESULT,
     "command_outcome_committed.json": OUTCOME,
     "command_outcome_rejected.json": OUTCOME,
     "command_outcome_fenced.json": OUTCOME,
@@ -33,6 +36,9 @@ EXAMPLES = {
     "fence_result_fenced.json": FENCE,
     "fence_result_committed.json": FENCE,
     "fence_result_in_progress.json": FENCE,
+    "production_output_submitted.json": PRODUCTION_OUTPUT,
+    "production_output_cancelled.json": PRODUCTION_OUTPUT,
+    "production_output_deleted.json": PRODUCTION_OUTPUT,
 }
 
 
@@ -206,7 +212,7 @@ class ContractSchemaTests(unittest.TestCase):
         hashed = vector["vectors"][0]
         request = {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.5.0-draft",
+            "contract_version": "0.6.0-draft",
             "key": "0190a6f2-7c1e-7b3a-9f00-1d2e3f4051aa",
             "generation": 1,
             **hashed["input"],
@@ -234,7 +240,7 @@ class ContractSchemaTests(unittest.TestCase):
         hashed = vector["vectors"][0]
         return {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.5.0-draft",
+            "contract_version": "0.6.0-draft",
             "key": "0190a6f2-7c1e-7b3a-9f00-1d2e3f4051aa",
             "generation": 1,
             "site": "NXT-A1",
@@ -484,7 +490,7 @@ class ContractSchemaTests(unittest.TestCase):
         output_validator = validator(PRODUCTION_OUTPUT)
         base = {
             "schema": PRODUCTION_OUTPUT,
-            "contract_version": "0.5.0-draft",
+            "contract_version": "0.6.0-draft",
             **{
                 member: example("command_result_committed.json")[member]
                 for member in ("generated_at", "source", "site", "key")

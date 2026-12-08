@@ -1,0 +1,49 @@
+{
+  "contract_version": "0.6.0-draft",
+  "generated_at": "2026-12-08T08:02:06.382837-05:00",
+  "key": "fbd2efcc-bb8a-44fe-8222-5012f8684fcf",
+  "output": {
+    "amended_by": null,
+    "batch": null,
+    "finished_quantity": "2",
+    "posted_at": "2026-12-08T08:02:04.994620-05:00",
+    "process_loss_quantity": "0",
+    "rows": [
+      {
+        "batch_no": null,
+        "finished": false,
+        "item_code": "NX-TEST-RM-01",
+        "quantity": "4",
+        "row": 1,
+        "source_warehouse": "Stores - NXA",
+        "stock_uom": "Kg",
+        "target_warehouse": null
+      },
+      {
+        "batch_no": null,
+        "finished": true,
+        "item_code": "NX-TEST-FG-LOT",
+        "quantity": "2",
+        "row": 2,
+        "source_warehouse": null,
+        "stock_uom": "Kg",
+        "target_warehouse": "Plant A1 FG - NXA"
+      }
+    ],
+    "state": "cancelled",
+    "stock_entry": "MAT-STE-2026-00079",
+    "version": "2026-12-08 08:02:05.151609",
+    "work_order": "MFG-WO-2026-00260"
+  },
+  "schema": "neuradix.erpnext.production_output.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  }
+}

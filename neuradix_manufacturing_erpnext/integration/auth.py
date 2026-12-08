@@ -1,13 +1,14 @@
 """Limit integration principals to the certified methods over HTTP (Frappe ``auth_hooks``).
 
 Frappe runs ``auth_hooks`` after it authenticates a request (API key, session or OAuth) and before
-routing. For a user holding an integration role (Reader or Operator), every request other than a
-plain GET to one of this app's v1 read methods, or, for Operator holders, the command methods with
-their own HTTP method, is refused with 403. That closes generic routes which would otherwise act as
-existence or count oracles for a role that holds a Work Order DocPerm, such as ``/api/resource``,
-``frappe.client.validate_link``, ``frappe.client.get(filters=...)``, child-table lists, report
-view, search, desk pages and private files. Other users are unaffected. The methods re-check the
-principal and its roles themselves.
+routing. For a user holding an integration role (Reader, Operator or Poster), every request other
+than a plain GET to one of this app's v1 read methods, or, for Operator holders, the command
+methods and the posted-output read with their own HTTP method, is refused with 403. That closes
+generic routes which would otherwise act as existence or count oracles for a role that holds a
+Work Order DocPerm, or let the Poster role create and submit any Stock Entry, such as
+``/api/resource``, ``frappe.client.validate_link``, ``frappe.client.get(filters=...)``,
+``frappe.client.insert``, child-table lists, report view, search, desk pages and private files.
+Other users are unaffected. The methods re-check the principal and its roles themselves.
 """
 
 import frappe

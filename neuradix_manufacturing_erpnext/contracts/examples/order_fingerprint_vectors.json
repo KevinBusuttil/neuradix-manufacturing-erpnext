@@ -1,6 +1,6 @@
 {
   "schema": "neuradix.erpnext.order_fingerprint_vectors.v1",
-  "contract_version": "0.5.0-draft",
+  "contract_version": "0.6.0-draft",
   "form": "wo1",
   "members": [
     "bom_no",

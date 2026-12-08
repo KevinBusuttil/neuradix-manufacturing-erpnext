@@ -1,12 +1,12 @@
 {
-  "contract_version": "0.5.0-draft",
-  "generated_at": "2026-12-08T06:14:16.515519-05:00",
+  "contract_version": "0.6.0-draft",
+  "generated_at": "2026-12-08T08:01:33.317980-05:00",
   "items": [
     {
-      "deleted_at": "2026-12-08T06:14:15.643076-05:00",
+      "deleted_at": "2026-12-08T08:01:32.542061-05:00",
       "last_lifecycle": "cancelled",
-      "last_version": "2026-12-08 06:14:15.553131",
-      "name": "MFG-WO-2026-00113"
+      "last_version": "2026-12-08 08:01:32.448569",
+      "name": "MFG-WO-2026-00224"
     }
   ],
   "next_cursor": null,

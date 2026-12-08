@@ -1,12 +1,15 @@
 """Contract identifiers and fixed limits shared by the endpoints and dependency-free tests."""
 
-CONTRACT_VERSION = "0.5.0-draft"
+CONTRACT_VERSION = "0.6.0-draft"
 
 INTEGRATION_ROLE = "Neuradix Integration Reader"
 # Optional second role of a principal: submit, fence and look up command receipts (EN-02).
 # It grants no DocType permission and never makes a user a principal on its own.
 OPERATOR_ROLE = "Neuradix Integration Operator"
-INTEGRATION_ROLES = frozenset({INTEGRATION_ROLE, OPERATOR_ROLE})
+# Optional third role (EN-03): post output. Held only together with the Reader and Operator roles;
+# its DocType rights are exactly those a Manufacture posting needs (setup.install).
+POSTER_ROLE = "Neuradix Integration Poster"
+INTEGRATION_ROLES = frozenset({INTEGRATION_ROLE, OPERATOR_ROLE, POSTER_ROLE})
 # Roles Frappe assigns implicitly to a Website User. A principal may hold these plus the
 # integration roles, nothing else; "Desk User" (added for System Users) is deliberately excluded.
 IMPLICIT_ROLES = frozenset({"All", "Guest"})
@@ -16,6 +19,8 @@ SITE_DOCTYPE = "Neuradix Manufacturing Site"
 PRINCIPAL_DOCTYPE = "Neuradix Integration Principal"
 PRINCIPAL_SITE_DOCTYPE = "Neuradix Integration Principal Site"
 RECEIPT_DOCTYPE = "Neuradix Command Receipt"
+# One row per Production Plan (or order without one): the companion's own posting lock (EN-03).
+POSTING_LOCK_DOCTYPE = "Neuradix Posting Lock"
 
 SCHEMA_CAPABILITIES = "neuradix.erpnext.capabilities.v1"
 SCHEMA_WORK_ORDER_PAGE = "neuradix.erpnext.work_order_page.v1"
@@ -28,7 +33,8 @@ SCHEMA_FENCE_RESULT = "neuradix.erpnext.fence_result.v1"
 SCHEMA_PRODUCTION_OUTPUT = "neuradix.erpnext.production_output.v1"
 
 # EN-03: record finished output against a released Work Order (ADR-0010). The command type is
-# part of the contract from 0.5.0-draft; no operation executes it before EN-03's posting increment.
+# part of the contract from 0.5.0-draft and executable from 0.6.0-draft, on test configurations
+# only (OUTPUT_POSTING_CONFIG).
 OUTPUT_COMMAND_TYPE = "neuradix.erpnext.record_production_output"
 OUTPUT_PAYLOAD_SCHEMA = "neuradix.erpnext.record_production_output.v1"
 # Stable rejection codes of the output command (ADR-0010 O1-O9, S1-S7).
@@ -78,6 +84,10 @@ OUTCOME_NOT_FOUND = "not_found"
 FENCE_IN_PROGRESS = "in_progress"
 # Site configuration keys that must both be truthy before the synthetic test operation exists.
 SYNTHETIC_COMMANDS_CONFIG = ("allow_tests", "neuradix_enable_synthetic_commands")
+# Site configuration keys that must both be truthy before the output posting operation exists
+# (EN-03 increment 2: test configurations only; production posting waits for Kevin's go-ahead and
+# the capability gate, and ``operations.post_production`` stays false).
+OUTPUT_POSTING_CONFIG = ("allow_tests", "neuradix_enable_output_posting")
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 200

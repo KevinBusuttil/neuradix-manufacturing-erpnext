@@ -2,6 +2,10 @@
   "commands": {
     "command_types": [
       {
+        "command_type": "neuradix.erpnext.record_production_output",
+        "payload_schema": "neuradix.erpnext.record_production_output.v1"
+      },
+      {
         "command_type": "neuradix.test.synthetic_effect",
         "payload_schema": "neuradix.test.synthetic_effect.v1"
       }
@@ -14,7 +18,7 @@
     "request_schema": "neuradix.erpnext.command_request.v1",
     "result_schema": "neuradix.erpnext.command_result.v1"
   },
-  "contract_version": "0.5.0-draft",
+  "contract_version": "0.6.0-draft",
   "erp_settings": {
     "backflush_basis": "bom",
     "order_created_batches": false,

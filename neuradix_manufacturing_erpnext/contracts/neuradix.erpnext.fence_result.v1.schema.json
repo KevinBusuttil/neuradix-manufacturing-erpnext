@@ -20,7 +20,7 @@
       "const": "neuradix.erpnext.fence_result.v1"
     },
     "contract_version": {
-      "const": "0.5.0-draft"
+      "const": "0.6.0-draft"
     },
     "generated_at": {
       "$ref": "#/$defs/erp_timestamp"

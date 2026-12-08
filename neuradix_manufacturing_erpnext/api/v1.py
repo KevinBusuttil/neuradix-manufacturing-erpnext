@@ -1,17 +1,25 @@
-"""Versioned integration methods. No stock, production or equipment mutations exist.
+"""Versioned integration methods. No equipment mutations exist; production posts nothing.
 
 Every method denies Guest. Business reads (GET) require an active integration principal (a
 dedicated user holding the Neuradix Integration Reader role, bound to Manufacturing sites by a
-Neuradix Integration Principal record). The command methods (EN-02) additionally require the
-Neuradix Integration Operator role; the only executable command type is a synthetic test operation
-that production sites do not offer. Administrator and System Manager may read bootstrap capability
-metadata but are not integration principals.
+Neuradix Integration Principal record). The command methods (EN-02) and the posted-output read
+(EN-03) additionally require the Neuradix Integration Operator role, and submitting an output
+posting the Neuradix Integration Poster role. The executable command types (a synthetic test
+operation and output posting) exist only on test configurations, which production sites do not
+set. Administrator and System Manager may read bootstrap capability metadata but are not
+integration principals.
 """
 
 import frappe
 
 from neuradix_manufacturing_erpnext.capabilities import describe_capabilities
-from neuradix_manufacturing_erpnext.integration import commands, erp_settings, identity, operations
+from neuradix_manufacturing_erpnext.integration import (
+    commands,
+    erp_settings,
+    identity,
+    operations,
+    output_read,
+)
 from neuradix_manufacturing_erpnext.integration import work_orders as reads
 
 
@@ -86,3 +94,10 @@ def fence_command(site=None, key=None, through_generation=None):
     """Prevent ``key`` from applying at generations <= ``through_generation``; return the state."""
     _authenticated_user()
     return commands.fence(site, key, through_generation)
+
+
+@frappe.whitelist(methods=["GET"])
+def production_output(site=None, key=None):
+    """The current ERP state of the Stock Entry a committed output receipt references (EN-03)."""
+    _authenticated_user()
+    return output_read.production_output(site, key)

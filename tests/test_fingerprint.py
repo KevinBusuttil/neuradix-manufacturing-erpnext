@@ -32,7 +32,7 @@ class FingerprintTests(unittest.TestCase):
     def test_published_vectors_reproduce(self):
         document = load()
         self.assertEqual(document["form"], "wo1")
-        self.assertEqual(document["contract_version"], "0.5.0-draft")
+        self.assertEqual(document["contract_version"], "0.6.0-draft")
         self.assertEqual(document["members"], list(fp.MEMBERS))
         self.assertGreaterEqual(len(document["vectors"]), 4)
         for vector in document["vectors"]:

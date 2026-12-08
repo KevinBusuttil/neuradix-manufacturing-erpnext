@@ -52,7 +52,7 @@ No posting operation exists; `post_production` stays false.
 
 ## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; in review in PR #8, not merged)
 
-Specified in the [contract](api-contract.md#output-recording-en-03-contract-050-draft): the
+Specified in the [contract](api-contract.md#output-recording-en-03): the
 `neuradix.erpnext.record_production_output` payload, result and refusal codes (not executable:
 submitting it answers `UnsupportedCommandType`); `CommandRetryable` (503) for a deadlock, lock wait
 timeout or snapshot conflict in an effect, now live for every command type; the order fingerprint
