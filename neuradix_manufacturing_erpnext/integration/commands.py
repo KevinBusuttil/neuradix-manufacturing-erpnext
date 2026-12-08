@@ -22,7 +22,8 @@ Transaction design (Frappe v16.61.0 on MariaDB; see docs/api-contract.md):
   not rolled back, leaving locks held until the connection closes. Committing here, and rolling
   back on any failure of that commit, makes receipt and effect commit or roll back together
   before the answer is built. If an ``after_commit`` callback fails once the data is committed,
-  the committed receipt is detected and returned; the failure is logged.
+  the committed receipt is detected and returned; the failure is logged. If that check itself
+  fails, the answer is ``CommandOutcomeUnknown`` (500), never the callback's own error class.
 """
 
 import json
@@ -37,6 +38,7 @@ from neuradix_manufacturing_erpnext.integration import serialization as ser
 from neuradix_manufacturing_erpnext.integration.command_errors import (
     CommandKeyBusy,
     CommandKeyConflict,
+    CommandOutcomeUnknown,
     CommandRejected,
     CommandRetryable,
 )
@@ -164,12 +166,14 @@ def _commit(receipt):
     expected = (receipt.name, receipt.status, ser.erp_version(receipt.modified))
     try:
         frappe.db.commit()
-    except Exception:
+    except Exception as exc:
         try:
             _rollback()
             stored = frappe.db.get_value(RECEIPT_DOCTYPE, receipt.name, ["status", "modified"])
         except Exception:
-            stored = None
+            # The SQL COMMIT may have succeeded (an after_commit callback can raise a 417 or 403,
+            # which reads as "nothing recorded"): with no way to check, the outcome is unknown.
+            raise CommandOutcomeUnknown() from exc
         if stored and (receipt.name, stored[0], ser.erp_version(stored[1])) == expected:
             logger().error(
                 "An after-commit callback failed after command %s committed",

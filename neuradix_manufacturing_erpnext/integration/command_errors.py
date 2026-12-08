@@ -50,6 +50,17 @@ class CommandRetryable(CommandError):
     http_status_code = 503
 
 
+class CommandOutcomeUnknown(CommandError):
+    """The commit failed and whether it took effect could not be checked.
+
+    Raised instead of the commit's own error, whose class could otherwise read as "nothing was
+    recorded" (a 417 or 403 from a Frappe callback that ran after the SQL ``COMMIT``). The caller
+    resolves the key by outcome lookup or fence, as for any other 500.
+    """
+
+    http_status_code = 500
+
+
 class CommandRejected(Exception):
     """Raised by an operation to record a durable rejection with a stable ``code``.
 

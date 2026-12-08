@@ -39,7 +39,7 @@ def global_backflush_basis():
 def describe():
     """The capability document's ``erp_settings`` member."""
     return {
-        "overproduction_allowance_percentage": ser.setting_decimal(
+        "overproduction_allowance_percentage": ser.allowance_decimal(
             single("overproduction_percentage_for_work_order")
         ),
         "quantity_precision": ser.precision(quantity_precision()),

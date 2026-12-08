@@ -68,6 +68,12 @@
       "pattern": "^wo1:[0-9a-f]{64}$",
       "description": "Work Order fingerprint, form wo1 (ADR-0010 O6): opaque to consumers, sent back unchanged as order_version."
     },
+    "plan_row_type": {
+      "enum": [
+        "production_plan_item",
+        "sub_assembly_item"
+      ]
+    },
     "site": {
       "type": "object",
       "additionalProperties": false,
@@ -640,68 +646,106 @@
       }
     },
     "work_order_plan_row": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "maximum_for_order",
-        "planned",
-        "process_loss_percentage",
-        "remaining",
-        "row",
-        "row_type"
-      ],
-      "properties": {
-        "row_type": {
-          "anyOf": [
-            {
-              "enum": [
-                "production_plan_item",
-                "sub_assembly_item"
-              ]
-            },
-            {
+      "description": "The order's Production Plan row and its advisory headroom, computed without locks; the ERP's check at posting is authoritative. Exactly one shape: no single row (the order names no single row of its plan, so the ERP refuses posting: zero headroom); withheld (the plan belongs to another Company, or another draft or submitted order on the row lies outside the caller's site, so the row's quantities are not reported and no advisory check is possible); or known.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maximum_for_order",
+            "planned",
+            "process_loss_percentage",
+            "remaining",
+            "row",
+            "row_type"
+          ],
+          "properties": {
+            "row_type": {
               "type": "null"
+            },
+            "row": {
+              "type": "null"
+            },
+            "planned": {
+              "type": "null"
+            },
+            "process_loss_percentage": {
+              "type": "null"
+            },
+            "maximum_for_order": {
+              "const": "0"
+            },
+            "remaining": {
+              "const": "0"
             }
-          ]
+          }
         },
-        "row": {
-          "anyOf": [
-            {
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maximum_for_order",
+            "planned",
+            "process_loss_percentage",
+            "remaining",
+            "row",
+            "row_type"
+          ],
+          "properties": {
+            "row_type": {
+              "$ref": "#/$defs/plan_row_type"
+            },
+            "row": {
               "$ref": "#/$defs/doc_name"
             },
-            {
+            "planned": {
+              "type": "null"
+            },
+            "process_loss_percentage": {
+              "type": "null"
+            },
+            "maximum_for_order": {
+              "type": "null"
+            },
+            "remaining": {
               "type": "null"
             }
-          ]
+          }
         },
-        "planned": {
-          "anyOf": [
-            {
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maximum_for_order",
+            "planned",
+            "process_loss_percentage",
+            "remaining",
+            "row",
+            "row_type"
+          ],
+          "properties": {
+            "row_type": {
+              "$ref": "#/$defs/plan_row_type"
+            },
+            "row": {
+              "$ref": "#/$defs/doc_name"
+            },
+            "planned": {
               "$ref": "#/$defs/decimal"
             },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "process_loss_percentage": {
-          "anyOf": [
-            {
+            "process_loss_percentage": {
               "$ref": "#/$defs/decimal"
             },
-            {
-              "type": "null"
+            "maximum_for_order": {
+              "$ref": "#/$defs/decimal"
+            },
+            "remaining": {
+              "$ref": "#/$defs/decimal",
+              "description": "maximum_for_order less produced, at least 0."
             }
-          ]
-        },
-        "maximum_for_order": {
-          "$ref": "#/$defs/decimal"
-        },
-        "remaining": {
-          "$ref": "#/$defs/decimal",
-          "description": "Advisory good output the plan row still admits for this order: maximum_for_order less produced, at least 0, computed without locks. Zero with row null when the order names no single row of its plan (the ERP refuses posting). The ERP's check at posting is authoritative."
+          }
         }
-      }
+      ]
     },
     "work_order_quantities": {
       "type": "object",

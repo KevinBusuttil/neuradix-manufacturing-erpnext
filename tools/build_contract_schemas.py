@@ -71,8 +71,11 @@ OUTPUT_REJECTION_CODES = [
 BACKFLUSH_BASES = ["bom", "material_transferred", "unknown"]
 
 
+NULL = {"type": "null"}
+
+
 def nullable(schema):
-    return {"anyOf": [schema, {"type": "null"}]}
+    return {"anyOf": [schema, NULL]}
 
 
 def obj(properties, required=None):
@@ -244,22 +247,50 @@ DEFS = {
             "actual_end_at": nullable({"$ref": "#/$defs/erp_timestamp"}),
         }
     ),
-    "work_order_plan_row": obj(
-        {
-            "row_type": nullable({"enum": ["production_plan_item", "sub_assembly_item"]}),
-            "row": nullable({"$ref": "#/$defs/doc_name"}),
-            "planned": nullable({"$ref": "#/$defs/decimal"}),
-            "process_loss_percentage": nullable({"$ref": "#/$defs/decimal"}),
-            "maximum_for_order": {"$ref": "#/$defs/decimal"},
-            "remaining": {
-                "$ref": "#/$defs/decimal",
-                "description": "Advisory good output the plan row still admits for this order: "
-                "maximum_for_order less produced, at least 0, computed without locks. Zero with "
-                "row null when the order names no single row of its plan (the ERP refuses "
-                "posting). The ERP's check at posting is authoritative.",
-            },
-        }
-    ),
+    "work_order_plan_row": {
+        "description": "The order's Production Plan row and its advisory headroom, computed "
+        "without locks; the ERP's check at posting is authoritative. Exactly one shape: no single "
+        "row (the order names no single row of its plan, so the ERP refuses posting: zero "
+        "headroom); withheld (the plan belongs to another Company, or another draft or submitted "
+        "order on the row lies outside the caller's site, so the row's quantities are not "
+        "reported and no advisory check is possible); or known.",
+        "oneOf": [
+            obj(
+                {
+                    "row_type": NULL,
+                    "row": NULL,
+                    "planned": NULL,
+                    "process_loss_percentage": NULL,
+                    "maximum_for_order": {"const": "0"},
+                    "remaining": {"const": "0"},
+                }
+            ),
+            obj(
+                {
+                    "row_type": {"$ref": "#/$defs/plan_row_type"},
+                    "row": {"$ref": "#/$defs/doc_name"},
+                    "planned": NULL,
+                    "process_loss_percentage": NULL,
+                    "maximum_for_order": NULL,
+                    "remaining": NULL,
+                }
+            ),
+            obj(
+                {
+                    "row_type": {"$ref": "#/$defs/plan_row_type"},
+                    "row": {"$ref": "#/$defs/doc_name"},
+                    "planned": {"$ref": "#/$defs/decimal"},
+                    "process_loss_percentage": {"$ref": "#/$defs/decimal"},
+                    "maximum_for_order": {"$ref": "#/$defs/decimal"},
+                    "remaining": {
+                        "$ref": "#/$defs/decimal",
+                        "description": "maximum_for_order less produced, at least 0.",
+                    },
+                }
+            ),
+        ],
+    },
+    "plan_row_type": {"enum": ["production_plan_item", "sub_assembly_item"]},
     "work_order_item_settings": obj(
         {
             "has_batch_no": {"type": "boolean"},
@@ -419,7 +450,6 @@ def receipt_variant(status, command, applied, fenced, result, rejection, refs):
     )
 
 
-NULL = {"type": "null"}
 FINAL_OR_FENCED = ("committed", "rejected", "fenced")
 NO_REFS = {"type": "array", "maxItems": 0}
 
@@ -607,11 +637,16 @@ def capabilities():
         ),
         "erp_settings": obj(
             {
-                "overproduction_allowance_percentage": {
-                    "$ref": "#/$defs/decimal",
-                    "description": "Manufacturing Settings overproduction_percentage_for_work_"
-                    "order, exactly as stored (empty is 0).",
-                },
+                "overproduction_allowance_percentage": nullable(
+                    {
+                        "$ref": "#/$defs/decimal",
+                        "description": "Manufacturing Settings overproduction_percentage_for_"
+                        "work_order (empty is 0), truncated toward zero to 9 fraction digits so "
+                        "it is never more permissive than the ERP's value. Null when the stored "
+                        "value cannot be expressed (negative, 10^12 or more, or not a number): "
+                        "make no advisory check from it; the ERP's check at posting decides.",
+                    }
+                ),
                 "quantity_precision": {
                     "type": "integer",
                     "minimum": 0,

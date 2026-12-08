@@ -101,14 +101,29 @@ class CursorAndPageTests(unittest.TestCase):
 
 class StatusTests(unittest.TestCase):
     def test_settings_are_exact_decimals_and_known_values(self):
-        self.assertEqual(ser.setting_decimal(None), "0")
-        self.assertEqual(ser.setting_decimal(""), "0")
-        self.assertEqual(ser.setting_decimal("10.0"), "10")
-        self.assertEqual(ser.setting_decimal("2.50"), "2.5")
-        self.assertEqual(ser.setting_decimal("1e-05"), "0.00001")
-        for bad in ("-1", "abc", "NaN", "Infinity", 12.5, True, "1e12", "0.0000000001"):
+        for stored, reported in (
+            (None, "0"),
+            ("", "0"),
+            ("0", "0"),
+            ("10.0", "10"),
+            ("2.50", "2.5"),
+            (" 7 ", "7"),
+            ("1e-05", "0.00001"),
+            # Frappe stores a script's 100/3 as given; the report keeps 9 digits, never rounding up.
+            ("33.333333333333336", "33.333333333"),
+            ("66.6666666666666666", "66.666666666"),
+            ("0.0000000001", "0"),
+            ("999999999999.9999999999", "999999999999.999999999"),
+        ):
+            with self.subTest(stored=stored):
+                self.assertEqual(ser.allowance_decimal(stored), reported)
+        # Values the contract cannot express are reported as unknown, never as an error.
+        for unexpressed in ("-1", "-0.5", "abc", "NaN", "Infinity", "1e12", "1000000000000"):
+            with self.subTest(stored=unexpressed):
+                self.assertIsNone(ser.allowance_decimal(unexpressed))
+        for bad in (12.5, True):
             with self.subTest(value=bad), self.assertRaises(ser.ContractValueError):
-                ser.setting_decimal(bad)
+                ser.allowance_decimal(bad)
         self.assertEqual(ser.precision(3), 3)
         for bad in (-1, 10, "3", True, 3.0):
             with self.subTest(precision=bad), self.assertRaises(ser.ContractValueError):

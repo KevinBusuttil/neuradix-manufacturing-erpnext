@@ -10,6 +10,7 @@ from frappe.utils import get_system_timezone
 from neuradix_manufacturing_erpnext.api import v1
 from neuradix_manufacturing_erpnext.integration import fingerprint as fp
 from neuradix_manufacturing_erpnext.integration.constants import (
+    SCHEMA_CAPABILITIES,
     SCHEMA_WORK_ORDER_DELETION_PAGE,
     SCHEMA_WORK_ORDER_DETAIL,
     SCHEMA_WORK_ORDER_PAGE,
@@ -308,6 +309,69 @@ class TestOutputRecordingFacts(RealSiteTestCase):
                 "remaining": "0",
             },
         )
+
+    def withheld(self, row):
+        return {
+            "row_type": "production_plan_item",
+            "row": row,
+            "planned": None,
+            "process_loss_percentage": None,
+            "maximum_for_order": None,
+            "remaining": None,
+        }
+
+    def test_plan_row_quantities_are_withheld_while_another_site_shares_the_row(self):
+        # ERPNext counts every order on the row, whatever its Company or warehouses: the row's
+        # quantities would disclose the other site's order.
+        plan, row, (first,) = fx.make_plan_orders(fx.SITE_A1, "10", ("6",))
+        self.assertEqual(self.detail(first.name)["plan_row"]["maximum_for_order"], "10")
+        other = fx.make_work_order(
+            fx.SITE_A2, qty="4", submit=False, production_plan=plan.name, production_plan_item=row
+        )
+        self.assertEqual(self.detail(first.name)["plan_row"], self.withheld(row), "draft")
+        other.submit()
+        self.assertEqual(self.detail(first.name)["plan_row"], self.withheld(row), "submitted")
+        other.cancel()
+        plan_row = self.detail(first.name)["plan_row"]
+        self.assertEqual((plan_row["maximum_for_order"], plan_row["remaining"]), ("10", "10"))
+        # An order spanning two sites belongs to neither: it is outside this one too.
+        spanning = fx.make_work_order(
+            fx.SITE_A1, qty="2", submit=False, production_plan=plan.name, production_plan_item=row
+        )
+        frappe.db.sql(
+            "update `tabWork Order` set wip_warehouse = %s where name = %s",
+            (fx.site_warehouse(fx.SITE_A2, fx.WIP), spanning.name),
+        )
+        self.assertEqual(self.detail(first.name)["plan_row"], self.withheld(row), "spanning")
+
+    def test_plan_row_quantities_are_withheld_for_another_companys_plan(self):
+        # Only a script or the API can point an order at another Company's plan.
+        plan, row, _orders = fx.make_plan_orders(fx.SITE_B1, "10", ())
+        order = fx.make_work_order(fx.SITE_A1, qty="5")
+        frappe.db.sql(
+            "update `tabWork Order` set production_plan = %s, production_plan_item = %s "
+            "where name = %s",
+            (plan.name, row, order.name),
+        )
+        self.assertEqual(self.detail(order.name)["plan_row"], self.withheld(row))
+
+    def test_capabilities_report_an_odd_allowance_without_failing(self):
+        def allowance():
+            with self.set_user(fx.USER_A1):
+                payload = v1.capabilities()
+            self.assert_contract(payload, SCHEMA_CAPABILITIES)
+            return payload["erp_settings"]["overproduction_allowance_percentage"]
+
+        for stored, reported in (
+            (100 / 3, "33.333333333"),  # stored as given: 33.333333333333336
+            (12.5, "12.5"),
+            (-5, None),  # the ERP form accepts a negative percentage
+            (10**12, None),
+            (0, "0"),
+        ):
+            with self.subTest(stored=stored):
+                self.set_manufacturing_setting("overproduction_percentage_for_work_order", stored)
+                self.assertEqual(allowance(), reported)
 
 
 class TestPagination(RealSiteTestCase):

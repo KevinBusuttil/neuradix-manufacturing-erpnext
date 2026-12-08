@@ -244,7 +244,7 @@ def get_work_order(site, name):
     if row is None or not scope.contains(site, row):
         raise frappe.DoesNotExistError(NOT_FOUND_MESSAGE)
     sources = _visible_amendment_sources(site, [row])
-    work_order = _serialize(name, lambda: _detail(row, name, zone, sources))
+    work_order = _serialize(name, lambda: _detail(site, row, name, zone, sources))
     return {
         "schema": SCHEMA_WORK_ORDER_DETAIL,
         "contract_version": CONTRACT_VERSION,
@@ -253,7 +253,7 @@ def get_work_order(site, name):
     }
 
 
-def _detail(row, name, zone, sources):
+def _detail(site, row, name, zone, sources):
     work_order = _summary(row, zone, sources)
     bom = _bom(row.bom_no)
     work_order.update(
@@ -269,7 +269,7 @@ def _detail(row, name, zone, sources):
             "bom_process_loss_percentage": ser.exact_decimal(bom.process_loss_percentage),
             "stock_uom_whole_number": _whole_number_unit(row.stock_uom),
             "item_settings": _item_settings(row.production_item),
-            "plan_row": _plan_row(row) if row.production_plan else None,
+            "plan_row": _plan_row(site, row) if row.production_plan else None,
             "use_multi_level_bom": ser.flag(row.use_multi_level_bom),
             "skip_transfer": ser.flag(row.skip_transfer),
             "transfer_material_against": ser.transfer_against(row.transfer_material_against),
@@ -324,12 +324,17 @@ def _item_settings(item_code):
     }
 
 
-def _plan_row(row):
+def _plan_row(site, row):
     """Advisory headroom of the order's Production Plan row, computed as ERPNext v16 does.
 
     ``ProductionPlanWorkOrderQuantities.validate_work_order`` refuses a posting whose committed
     quantity exceeds ``round_up(order_qty * (1 + allowance) - committed by the plan row's other
     submitted orders)``; the same helpers are used here, without their row lock.
+
+    ERPNext counts the row's other orders whatever their Company or warehouses. When the plan
+    belongs to another Company, or another draft or submitted order on the row lies outside the
+    caller's site, the row's quantities would disclose that order's quantity: they are withheld
+    (null) and only the row's identity is reported. Both reads see the request's one snapshot.
     """
     from erpnext.manufacturing.doctype.production_plan.production_plan import (
         round_up_to_whole_unit,
@@ -366,6 +371,15 @@ def _plan_row(row):
     if not found:
         return invalid
     plan_row = found[0]
+    if not _plan_row_confined(site, row, reference_field, reference_name):
+        return {
+            "row_type": row_type,
+            "row": plan_row.name,
+            "planned": None,
+            "process_loss_percentage": None,
+            "maximum_for_order": None,
+            "remaining": None,
+        }
     quantities = ProductionPlanWorkOrderQuantities(row.production_plan)
     committed = quantities.get_committed_quantities(
         exclude_work_order=row.name,
@@ -402,6 +416,30 @@ def _plan_row(row):
         "maximum_for_order": maximum_text,
         "remaining": ser.exact_decimal(format(remaining, "f")),
     }
+
+
+def _plan_row_confined(site, row, reference_field, reference_name):
+    """True when nothing outside the caller's site shares the order's plan row.
+
+    ``reference_field`` is a ``PLAN_ROWS`` key, never caller input. Cancelled orders are ignored:
+    ERPNext no longer counts them, and their quantity is not part of the row's state.
+    """
+    plan_company = frappe.db.sql(
+        "select company from `tabProduction Plan` where name = %(plan)s",
+        {"plan": row.production_plan},
+    )
+    if not plan_company or plan_company[0][0] != site.company:
+        return False
+    others = frappe.db.sql(
+        f"""
+        select company, fg_warehouse, wip_warehouse from `tabWork Order`
+        where production_plan = %(plan)s and `{reference_field}` = %(row)s
+            and docstatus < 2 and name != %(name)s
+        """,
+        {"plan": row.production_plan, "row": reference_name, "name": row.name},
+        as_dict=True,
+    )
+    return all(scope.located_in(site, other) for other in others)
 
 
 def _required_items(name):

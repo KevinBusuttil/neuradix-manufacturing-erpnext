@@ -69,6 +69,23 @@ read (the no-lock HTTP test fails with a 500 `QueryTimeoutError`), the retryable
 The deadlock case is simulated (the effect raises `QueryDeadlockError`); real concurrent deadlocks
 are increment 2's tests. The full suite result is recorded in the PR.
 
+Review before the pull request (one adversarial pass, each finding verified on the bench) found and
+fixed:
+
+- **Scope (important):** ERPNext counts every order on a plan row, whatever its Company or
+  warehouses, so the headroom disclosed another site's order quantity. The row's quantities are
+  now withheld when the plan belongs to another Company or another draft or submitted order on the
+  row lies outside the site. Tests: another site's draft, then submitted, then cancelled; an order
+  spanning two sites; another Company's plan. Mutations caught: no plan-Company check, no
+  other-order check, drafts ignored, the spanning rule dropped.
+- **Availability:** Frappe stores a script's `100/3` allowance as `33.333333333333336` (reproduced),
+  and a negative one from the form; either made `capabilities` answer 500 for every site. The
+  allowance is now truncated to 9 digits or null. Mutations caught: no truncation, negatives not
+  null.
+- **Outcome truth (EN-02 path):** a commit whose `after_commit` callback raised a 417 and whose
+  check read failed answered that 417 (reproduced: "nothing recorded" for a committed command). It
+  now answers 500 `CommandOutcomeUnknown`. Mutation caught: the old re-raise.
+
 ## EN-02 evidence (merged in PR #5, 6 December 2026)
 
 Executed in a cloud workspace on the local disposable bench of the EN-01 v16 record: Frappe

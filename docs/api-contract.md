@@ -201,8 +201,8 @@ Release tags of both repositories are recorded in the compatibility matrix befor
 
 `0.5.0-draft` (8 December 2026) replaces `0.4.0-draft` for EN-03's contract
 ([below](#output-recording-en-03-contract-050-draft)): the payload, result and refusal codes of
-`neuradix.erpnext.record_production_output`; the retryable error `CommandRetryable`; the order
-detail's output-recording facts; `erp_settings`, `principal.posting_access` and
+`neuradix.erpnext.record_production_output`; the retryable error `CommandRetryable` and the
+unknown-outcome error `CommandOutcomeUnknown`; the order detail's output-recording facts; `erp_settings`, `principal.posting_access` and
 `commands.production_output_schema` in capabilities; the new schema `production_output.v1`. Nothing
 posts: the command type is not executable and `operations.post_production` stays `false`. A
 `0.4.0-draft` consumer refuses this contract.
@@ -351,9 +351,11 @@ and restores both when it returns.
    the answer before its own end-of-request commit, and a failing commit there (a `before_commit`
    callback raising) is not rolled back in v16. If the commit fails, the transaction is rolled back
    and neither receipt nor effect persists (500). If an `after_commit` callback fails once the data
-   is committed, the committed receipt is detected and returned (the failure is logged). If the
-   response is lost after the commit, sending the same request again or looking it up returns the
-   committed receipt.
+   is committed, the committed receipt is detected and returned (the failure is logged). If that
+   check cannot be made (the receipt cannot be read back), the answer is 500
+   `CommandOutcomeUnknown`, never the failing callback's own error, whose 417 or 403 would read as
+   "nothing recorded". If the response is lost after the commit, sending the same request again or
+   looking it up returns the committed receipt.
 
 While a submission is in flight its receipt exists only inside its own uncommitted transaction
 (internally in an `applying` state that is never committed); lookups do not see it, and the
@@ -419,6 +421,7 @@ Every receipt member is always present:
 | Command type not available on this instance | 417 | UnsupportedCommandType | No |
 | Key held by another transaction beyond the wait limit, or a deadlock on it (submit) | 503 | CommandKeyBusy | No |
 | Deadlock, lock wait timeout or snapshot conflict in the effect or the receipt save (submit) | 503 | CommandRetryable | No; the transaction rolled back |
+| A commit failed and could not be checked | 500 | CommandOutcomeUnknown | Unknown: look the key up |
 | Any other failure, including a failing commit | 500 | (Frappe type) | No; the transaction rolled back |
 
 As for the reads, error bodies carry only `exc_type` for a principal. Observed examples of each
@@ -438,8 +441,10 @@ Payload `{"marker": 1–64 characters, "behaviour": ..., "hold": optional boolea
 queues after-commit work, then raises a durable rejection (`synthetic_rejected`);
 `fail_before_effect`, `fail_after_effect` and `fail_at_commit` (a `before_commit` callback raises)
 fail the transaction; `fail_after_commit` raises in an `after_commit` callback once the data is
-committed. The four faults are transient: they fail the first attempt of a key in the serving
-process and apply normally when the same request is sent again. `hold: true` parks the request in
+committed; `fail_after_commit_unverifiable` raises a `ValidationError` there and makes the next
+receipt read fail, so the commit cannot be checked. The faults are transient: they fail the first
+attempt of a key in the serving process and apply normally (or return the committed receipt) when
+the same request is sent again. `hold: true` parks the request in
 its open transaction until the test releases it, to create races deterministically.
 
 ### Capabilities (0.4.0-draft)
@@ -567,22 +572,33 @@ The detail read (`work_order_detail.v1`) adds, for every order:
 | `bom_process_loss_percentage` | The BOM's process-loss percentage (exact decimal) |
 | `stock_uom_whole_number` | The stock unit only admits whole numbers |
 | `item_settings` | The production item's live `has_batch_no`, `has_serial_no`, `create_new_batch`, `has_expiry_date`, `shelf_life_in_days` (the order keeps its own copies of the first two) |
-| `plan_row` | Null without a Production Plan; otherwise `{row_type, row, planned, process_loss_percentage, maximum_for_order, remaining}`: the plan row the order draws on and the good output it still admits for this order |
+| `plan_row` | Null without a Production Plan; otherwise `{row_type, row, planned, process_loss_percentage, maximum_for_order, remaining}` in one of three shapes (below): the plan row the order draws on and the good output it still admits for this order |
 
 `plan_row.maximum_for_order` follows ERPNext's own computation (the row's quantity with the
 over-production allowance, less what the plan's other submitted orders on that row commit,
 rounded up for a whole-number unit) and `remaining` is that less the order's produced quantity, at
 least zero. Both are advisory: they are read without locks, so a concurrent posting can change
-them; the ERP's check at posting is authoritative. An order whose plan reference names no row of
-its plan reports `row_type`, `row`, `planned` and `process_loss_percentage` null and `"0"`
-(ERPNext refuses posting for it). Job-card process loss is the existing
-`operations[].quantities.process_loss`.
+them; the ERP's check at posting is authoritative. The schema admits exactly three shapes:
+
+- **No single row:** the order's plan reference names no row of its plan, or two. `row_type`,
+  `row`, `planned` and `process_loss_percentage` are null, `maximum_for_order` and `remaining`
+  `"0"` (ERPNext refuses posting for it).
+- **Withheld:** ERPNext counts every order on the row, whatever its Company or warehouses. When the
+  plan belongs to another Company, or another draft or submitted order on the row lies outside the
+  caller's site (an order spanning two sites lies outside both), the row's quantities would
+  disclose that order's quantity: `row_type` and `row` are reported, the four quantities are null,
+  and no advisory check is possible. Withholding discloses only that something outside the site
+  shares the row. Cancelled orders are ignored, as ERPNext ignores them.
+- **Known:** all six members are present.
+
+The withholding check and the computation read the same snapshot (the read runs at MariaDB's
+REPEATABLE READ). Job-card process loss is the existing `operations[].quantities.process_loss`.
 
 Capabilities add `erp_settings`:
 
 | Member | Meaning |
 |---|---|
-| `overproduction_allowance_percentage` | Manufacturing Settings `overproduction_percentage_for_work_order`, exactly as stored (exact decimal; empty is `"0"`) |
+| `overproduction_allowance_percentage` | Manufacturing Settings `overproduction_percentage_for_work_order` (exact decimal; empty is `"0"`), truncated toward zero to 9 fraction digits: Frappe stores a script's `100/3` as `33.333333333333336`, reported as `"33.333333333"`, never more permissive than the ERP's own value. Null when the stored value cannot be expressed (negative, which the ERP form accepts; 10^12 or more; not a number): make no advisory check from it, the ERP's check at posting decides. A single odd setting never stops `capabilities` |
 | `quantity_precision` | The fewest fraction digits any quantity field the posting writes keeps (0–9); a declared quantity with more digits is refused (`precision_exceeded`) |
 | `backflush_basis` | The site default (`backflush_raw_materials_based_on`); a BOM can override it, so use the order's `backflush_basis` |
 | `order_created_batches` | `make_serial_no_batch_from_work_order` (ADR-0010 O4 route 2) |
@@ -637,6 +653,11 @@ Administrator.
   orders (`unsupported_order`).
 - The detail rule "linked records are referenced by name only" is narrowed to the facts above.
 - The posted-output read is specified now and implemented with the posting (increment 2).
+- Review corrections before the pull request: the plan row's quantities are withheld when the row
+  is shared outside the caller's site or the plan belongs to another Company (they disclosed the
+  other orders' quantity); the allowance is truncated or null instead of failing `capabilities`
+  for every site; a commit that fails and cannot be checked answers `CommandOutcomeUnknown` (an
+  EN-02 path that could answer 417 or 403 after a committed command).
 
 ## Not implemented
 

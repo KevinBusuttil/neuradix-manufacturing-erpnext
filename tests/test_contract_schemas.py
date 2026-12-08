@@ -430,6 +430,56 @@ class ContractSchemaTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertTrue(list(case_validator.iter_errors(payload)))
 
+    def test_plan_row_is_one_of_three_closed_shapes(self):
+        detail_validator = validator("neuradix.erpnext.work_order_detail.v1")
+        caps_validator = validator("neuradix.erpnext.capabilities.v1")
+        detail = example("work_order_detail.json")
+        known = detail["work_order"]["plan_row"]
+        self.assertIsNotNone(known["maximum_for_order"])
+        no_single_row = dict.fromkeys(known, None) | {"maximum_for_order": "0", "remaining": "0"}
+        withheld = {
+            "row_type": known["row_type"],
+            "row": known["row"],
+            "planned": None,
+            "process_loss_percentage": None,
+            "maximum_for_order": None,
+            "remaining": None,
+        }
+
+        def with_row(plan_row):
+            payload = copy.deepcopy(detail)
+            payload["work_order"]["plan_row"] = plan_row
+            return payload
+
+        for label, plan_row in (
+            ("known", known),
+            ("no single row", no_single_row),
+            ("withheld", withheld),
+        ):
+            with self.subTest(valid=label):
+                self.assertEqual(list(detail_validator.iter_errors(with_row(plan_row))), [])
+        invalid = {
+            "no row with headroom": no_single_row | {"maximum_for_order": "5"},
+            "no row but a type": no_single_row | {"row_type": "production_plan_item"},
+            "withheld with planned": withheld | {"planned": "10"},
+            "withheld with one quantity": withheld | {"remaining": "3"},
+            "withheld without row": withheld | {"row": None},
+            "known without maximum": known | {"maximum_for_order": None},
+            "known without loss": known | {"process_loss_percentage": None},
+        }
+        for label, plan_row in invalid.items():
+            with self.subTest(invalid=label):
+                self.assertTrue(list(detail_validator.iter_errors(with_row(plan_row))))
+        caps = example("capabilities.json")
+        unexpressed = copy.deepcopy(caps)
+        unexpressed["erp_settings"]["overproduction_allowance_percentage"] = None
+        self.assertEqual(list(caps_validator.iter_errors(unexpressed)), [])
+        for bad in ("33.3333333333", 33.3, "1e2"):
+            with self.subTest(allowance=bad):
+                payload = copy.deepcopy(caps)
+                payload["erp_settings"]["overproduction_allowance_percentage"] = bad
+                self.assertTrue(list(caps_validator.iter_errors(payload)))
+
     def test_production_output_state_rules(self):
         output_validator = validator(PRODUCTION_OUTPUT)
         base = {

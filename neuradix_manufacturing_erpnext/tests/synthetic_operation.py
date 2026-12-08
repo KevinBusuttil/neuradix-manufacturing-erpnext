@@ -15,6 +15,9 @@ Payload ``neuradix.test.synthetic_effect.v1``: ``{"marker": 1-64 characters, "be
   raises) and ``fail_after_commit`` (an ``after_commit`` callback raises once the data is
   committed): transient faults. They fail the first attempt for a command key in the serving
   process and apply normally when the same request is sent again;
+* ``fail_after_commit_unverifiable``: once the data is committed, an ``after_commit`` callback
+  raises a ``ValidationError`` (417 class) and the executor's next read of the receipt fails, so
+  the commit cannot be checked (first attempt only; the data stays committed);
 * ``lock_conflict``: insert the ToDo, then lock the receipt row of ``lock_key`` with a one-second
   lock wait (EN-03's retryable answer). While another request holds that key the wait times out
   (MariaDB 1205); once it has committed the lock is free and the effect applies.
@@ -47,6 +50,7 @@ BEHAVIOURS = frozenset(
         "fail_after_effect",
         "fail_at_commit",
         "fail_after_commit",
+        "fail_after_commit_unverifiable",
         "lock_conflict",
     }
 )
@@ -147,6 +151,8 @@ class SyntheticEffect:
             frappe.db.before_commit.add(_fail_at_commit)
         if behaviour == "fail_after_commit" and _first_attempt(key):
             frappe.db.after_commit.add(_fail_after_commit)
+        if behaviour == "fail_after_commit_unverifiable" and _first_attempt(key):
+            frappe.db.after_commit.add(_fail_after_commit_unverifiable)
         return {"todo": todo.name}, [{"doctype": "ToDo", "name": todo.name}]
 
 
@@ -156,6 +162,19 @@ def _fail_at_commit():
 
 def _fail_after_commit():
     raise SyntheticFailure("injected failure after commit")
+
+
+def _fail_after_commit_unverifiable():
+    """A 417-class error after the SQL COMMIT, and the next receipt read fails once."""
+    db = frappe.db
+    read = db.get_value
+
+    def unavailable(*args, **kwargs):
+        db.get_value = read
+        raise SyntheticFailure("injected: the receipt cannot be read after the commit")
+
+    db.get_value = unavailable
+    raise frappe.ValidationError("injected validation error after commit")
 
 
 OPERATION = SyntheticEffect()

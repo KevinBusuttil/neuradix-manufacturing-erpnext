@@ -9,7 +9,7 @@ import binascii
 import datetime as dt
 import json
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from neuradix_manufacturing_erpnext.integration.constants import PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX
@@ -69,24 +69,30 @@ def exact_decimal(value):
     return rendered
 
 
-def setting_decimal(value):
-    """Exact decimal for a non-negative numeric setting stored as text (empty means 0)."""
+def allowance_decimal(value):
+    """The over-production allowance as reported, or None when the contract cannot express it.
+
+    Frappe stores a single DocType's value as given, so a script can store ``100/3`` as
+    ``33.333333333333336``; ERPNext then computes with that value's float. The report keeps at most
+    9 fraction digits, truncated toward zero, so it is never more permissive than the ERP's own
+    value. A negative value (the ERP form allows one), one of 10^12 or more, or one that is not a
+    finite number is reported as None: the ERP applies an allowance the contract cannot express.
+    A single odd setting therefore never stops ``capabilities``.
+    """
     if value in (None, ""):
         return "0"
     if isinstance(value, bool | float):
         raise ContractValueError("Setting must be read as stored text")
     try:
         number = Decimal(str(value).strip())
-    except InvalidOperation as exc:
-        raise ContractValueError(f"Unsupported setting value: {value!r}") from exc
+    except InvalidOperation:
+        return None
     if not number.is_finite() or number < 0 or number >= Decimal(10) ** 12:
-        raise ContractValueError(f"Unsupported setting value: {value!r}")
+        return None
+    number = number.quantize(Decimal(1).scaleb(-9), rounding=ROUND_DOWN)
     if number == 0:
         return "0"
-    rendered = format(number.normalize(), "f")
-    if "." in rendered and len(rendered.split(".", 1)[1]) > 9:
-        raise ContractValueError(f"Setting has more than 9 fraction digits: {value!r}")
-    return rendered
+    return format(number.normalize(), "f")
 
 
 def non_negative_int(value):

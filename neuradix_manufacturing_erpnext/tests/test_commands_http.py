@@ -419,6 +419,19 @@ class TestCommandHttp(RealSiteTestCase):
         self.assertIn(command["key"], synthetic.after_commit_ran)
         self.assertEqual(self.assert_result(self.submit(command), "committed", True), receipt)
 
+    def test_an_unverifiable_commit_answers_unknown_never_nothing_recorded(self):
+        # The SQL COMMIT succeeded, then an after_commit callback raised a 417-class error and the
+        # check read failed. A 417 or 403 would read as "nothing recorded" to Manufacturing.
+        command = make_command("fail_after_commit_unverifiable")
+        answer = self.submit(command)
+        self.assert_error(answer, 500, "CommandOutcomeUnknown")
+        self.capture("error_command_outcome_unknown", answer)
+        lookup = self.assert_status(
+            self.outcome(command["key"]), SCHEMA_COMMAND_OUTCOME, "committed"
+        )
+        self.assertEqual(self.assert_result(self.submit(command), "committed", True), lookup)
+        self.assertEqual(self.todos(command), 1)
+
     def test_lost_response_is_recovered_by_lookup_and_resend(self):
         command = make_command()
         self.start_submit(command).result()  # the caller never sees this answer

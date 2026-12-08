@@ -234,8 +234,15 @@
       ],
       "properties": {
         "overproduction_allowance_percentage": {
-          "$ref": "#/$defs/decimal",
-          "description": "Manufacturing Settings overproduction_percentage_for_work_order, exactly as stored (empty is 0)."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal",
+              "description": "Manufacturing Settings overproduction_percentage_for_work_order (empty is 0), truncated toward zero to 9 fraction digits so it is never more permissive than the ERP's value. Null when the stored value cannot be expressed (negative, 10^12 or more, or not a number): make no advisory check from it; the ERP's check at posting decides."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "quantity_precision": {
           "type": "integer",
