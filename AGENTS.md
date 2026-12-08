@@ -28,9 +28,10 @@ decision/plan documents and coordinate any shared-contract change with Manufactu
 - EN-02 (receipts, conflict detection and outcome discovery), selected by Kevin on 5 December
   2026 from the neutral intent draft with its business policies pending, merged on 6 December 2026
   in PR #5, coordinated with Manufacturing's MF-02 increment 6 (Manufacturing PR #12). On
-  8 December 2026 Kevin asked for EN-03 (first output posting, Manufacturing's ADR-0010) once its
-  business decisions are settled; real-tablet acceptance no longer blocks it (Manufacturing's
-  revised sequence). No stock or production posting until then, and none enabled. A documentation
+  8 December 2026 Kevin asked for EN-03 (first output posting, Manufacturing's ADR-0010) and
+  settled its business decisions the same day (ADR-0010 accepted for development); real-tablet
+  acceptance no longer blocks it (Manufacturing's revised sequence). Posting stays disabled until
+  its evidence exists and Kevin gives the go-ahead. A documentation
   decision or test adapter does not implement or certify another ERP connector.
 
 ## Working rules

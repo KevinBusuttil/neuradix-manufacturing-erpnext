@@ -7,8 +7,8 @@ EN-02 durable command receipts and outcome discovery (selected 5 December 2026),
 [plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
 contract `0.4.0-draft`, **development** maturity, evidence below. The previous baseline was
 `550f250` (PR #4, 30 November 2026; post-merge CI run 46370202590 passed), contract `0.3.0-draft`.
-EN-03 (first output posting) follows once Kevin has settled ADR-0010's business decisions (his
-instruction of 8 December 2026). Not connector certification
+EN-03 (first output posting) is selected: Kevin accepted ADR-0010's business decisions for
+development on 8 December 2026. Not connector certification
 (EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
@@ -36,7 +36,8 @@ or certified by this decision.
 
 ## ADR-0010 checks and a rejected effect's side effects (8 December 2026)
 
-Manufacturing's output-recording decision record (ADR-0010, proposed) was checked on a disposable
+Manufacturing's output-recording decision record (ADR-0010, then proposed; accepted for development
+the same day) was checked on a disposable
 v16.61.0 site on MariaDB 11.8.10: batch dates of a delayed posting, both backflush bases, the
 rights a posting needs, a refused posting's side effects and concurrent posting on one Production
 Plan. Results, reproduction and limits:
