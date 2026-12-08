@@ -1,8 +1,8 @@
 # Current status and compatibility
 
 Updated: **8 December 2026** (ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
-`0.5.0-draft`, then increment 2, contract `0.6.0-draft`, below; none merged). Merged
-executable baseline `fb226ff` (PR #5, 6 December 2026; post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
+`0.5.0-draft`, then increment 2, contract `0.6.0-draft`, below; merged that day at Kevin's
+request in PRs #7, #8 and #9, the last at `2432fb7`, with Manufacturing PRs #25–#29; post-merge CI run 48148462167 failed in one test whose case variant of a random lot code equalled the code when its random digits held no letter, about one run in 43, fixed with this record). Merged executable baseline before them `fb226ff` (PR #5, 6 December 2026; post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
 EN-02 durable command receipts and outcome discovery (selected 5 December 2026), on
 **ERPNext v16 only** (Kevin's explicit decision of 29 November 2026; see the
 [plan](implementation-plan.md#override-erpnext-v16-is-the-only-target-29-november-2026)), wire
@@ -10,7 +10,7 @@ contract `0.4.0-draft`, **development** maturity, evidence below. The previous b
 `550f250` (PR #4, 30 November 2026; post-merge CI run 46370202590 passed), contract `0.3.0-draft`.
 EN-03 (first output posting) is selected: Kevin accepted ADR-0010's business decisions for
 development on 8 December 2026. Its increment 1 (the contract) and increment 2 (posting on test
-configurations only, below) are in review; nothing posts on a production site. Not connector certification
+configurations only, below) are merged; nothing posts on a production site. Not connector certification
 (EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
@@ -31,12 +31,14 @@ or certified by this decision.
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
 | Durable transactional command receipts | Implemented (EN-02, merged in PR #5): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
-| ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`) and increment 2 (contract `0.6.0-draft`: posting and the posted-output read, registered only on test configurations) in review; disabled elsewhere (`post_stock`/`post_production` false) |
+| ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`) and increment 2 (contract `0.6.0-draft`: posting and the posted-output read, registered only on test configurations) merged; disabled elsewhere (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
 
 ## ADR-0010 checks and a rejected effect's side effects (8 December 2026)
+
+Merged in PR #7 at `fdf915c` on 8 December 2026.
 
 Manufacturing's output-recording decision record (ADR-0010, then proposed; accepted for development
 the same day) was checked on a disposable
@@ -51,7 +53,7 @@ fails. The tests fail when any part is removed (six mutations). A refused save's
 entry stays queued in Redis, as after any Frappe rollback; ADR-0010 proposes how EN-03 avoids it.
 No posting operation exists; `post_production` stays false.
 
-## EN-03 increment 2: posting on test configurations, contract 0.6.0-draft (8 December 2026; not merged)
+## EN-03 increment 2: posting on test configurations, contract 0.6.0-draft (8 December 2026; merged in PR #9 at `2432fb7`)
 
 Implemented as the [contract](api-contract.md#posting-increment-2) specifies: the
 `record_production_output` effect (early refusals, the companion's plan or order lock, batch
@@ -104,7 +106,7 @@ statement; the new test commits both changes during the read and fails on the pr
 
 Not run: a production-like site, real tablets.
 
-## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; in review in PR #8, not merged)
+## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; merged in PR #8 at `0a0fc35`)
 
 Specified in the [contract](api-contract.md#output-recording-en-03): the
 `neuradix.erpnext.record_production_output` payload, result and refusal codes (not executable:

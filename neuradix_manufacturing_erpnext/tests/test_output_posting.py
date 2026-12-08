@@ -388,7 +388,9 @@ class TestOutputPosting(RealSiteTestCase):
         fx.ensure_item(other_item, "NX Test Other Lot Blend", batch=True)
         code = f"NXC-{uuid.uuid4().hex[:8]}"
         frappe.get_doc({"doctype": "Batch", "batch_id": code, "item": other_item}).insert()
-        mine = f"NXD-{uuid.uuid4().hex[:8]}"
+        # A lowercase prefix: the posted code (`mine.upper()`) then differs in case whatever the
+        # random digits are (an all-digit suffix once made the two codes equal).
+        mine = f"nxd-{uuid.uuid4().hex[:8]}"
         frappe.get_doc({"doctype": "Batch", "batch_id": mine, "item": fx.LOT_ITEM}).insert()
         frappe.db.commit()
         cases = {

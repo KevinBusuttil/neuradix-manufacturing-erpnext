@@ -84,9 +84,9 @@ first, qualify v16 separately later).
   ERPNext assumptions were checked first
   ([validation record](validation/adr-0010-erpnext-2026-12-08.md)). EN-03 runs in three
   increments with coordinated Manufacturing PRs: (1) contract `0.5.0-draft`
-  ([contract](api-contract.md#output-recording-en-03); in review), (2) the
+  ([contract](api-contract.md#output-recording-en-03); merged in PR #8), (2) the
   posting operation, posting role and posted-output read with a test-only caller (contract
-  `0.6.0-draft`; in review), (3)
+  `0.6.0-draft`; merged in PR #9), (3)
   Manufacturing's commands, policy and reconciliation.
   Subsequent ERP connectors follow demonstrated customer needs and separate qualification.
 

@@ -9,7 +9,8 @@ valuation and accounting in the stock pools assigned to this connector.
 integration identity bound to Manufacturing sites, a read-only, scoped Work Order API (list,
 detail, deletion markers) and, for principals that also hold the Operator role, durable command
 receipts with conflict detection, fencing and outcome discovery (EN-02, wire contract
-`0.4.0-draft`), all with versioned JSON Schemas. EN-03 (finished-output recording) is in review:
+`0.4.0-draft`), all with versioned JSON Schemas. EN-03 (finished-output recording) is merged as far as
+its first two increments:
 increment 1 specifies it (contract `0.5.0-draft`) and increment 2 implements the posting, the
 Poster role and the posted-output read (contract `0.6.0-draft`), registered only on test
 configurations. Production sites list no command type; stock posting, production posting and
