@@ -351,11 +351,16 @@ and restores both when it returns.
    the answer before its own end-of-request commit, and a failing commit there (a `before_commit`
    callback raising) is not rolled back in v16. If the commit fails, the transaction is rolled back
    and neither receipt nor effect persists (500). If an `after_commit` callback fails once the data
-   is committed, the committed receipt is detected and returned (the failure is logged). If that
-   check cannot be made (the receipt cannot be read back), the answer is 500
+   is committed, the committed receipt is detected and returned (the failure is logged). The
+   receipt read back as the transaction found it (absent for a new key) means nothing was
+   committed, and the error is the answer. If the check cannot be made (the receipt cannot be read
+   back), or the receipt was changed by another transaction since (a fenced key applied by a later
+   generation, or a key claimed by a concurrent request), the answer is 500
    `CommandOutcomeUnknown`, never the failing callback's own error, whose 417 or 403 would read as
-   "nothing recorded". If the response is lost after the commit, sending the same request again or
-   looking it up returns the committed receipt.
+   "nothing recorded". A failure before the commit whose check then fails also answers
+   `CommandOutcomeUnknown`, although nothing was committed: the caller looks the key up, as for any
+   500. If the response is lost after the commit, sending the same request again or looking it up
+   returns the committed receipt.
 
 While a submission is in flight its receipt exists only inside its own uncommitted transaction
 (internally in an `applying` state that is never committed); lookups do not see it, and the
@@ -421,7 +426,7 @@ Every receipt member is always present:
 | Command type not available on this instance | 417 | UnsupportedCommandType | No |
 | Key held by another transaction beyond the wait limit, or a deadlock on it (submit) | 503 | CommandKeyBusy | No |
 | Deadlock, lock wait timeout or snapshot conflict in the effect or the receipt save (submit) | 503 | CommandRetryable | No; the transaction rolled back |
-| A commit failed and could not be checked | 500 | CommandOutcomeUnknown | Unknown: look the key up |
+| A commit failed and could not be checked, or its receipt changed since | 500 | CommandOutcomeUnknown | Unknown: look the key up |
 | Any other failure, including a failing commit | 500 | (Frappe type) | No; the transaction rolled back |
 
 As for the reads, error bodies carry only `exc_type` for a principal. Observed examples of each
@@ -584,21 +589,27 @@ them; the ERP's check at posting is authoritative. The schema admits exactly thr
   `row`, `planned` and `process_loss_percentage` are null, `maximum_for_order` and `remaining`
   `"0"` (ERPNext refuses posting for it).
 - **Withheld:** ERPNext counts every order on the row, whatever its Company or warehouses. When the
-  plan belongs to another Company, or another draft or submitted order on the row lies outside the
-  caller's site (an order spanning two sites lies outside both), the row's quantities would
-  disclose that order's quantity: `row_type` and `row` are reported, the four quantities are null,
-  and no advisory check is possible. Withholding discloses only that something outside the site
-  shares the row. Cancelled orders are ignored, as ERPNext ignores them.
+  plan belongs to another Company, the row names a warehouse outside the caller's site, or another
+  draft or submitted order on the row lies outside the site (an order spanning two sites lies
+  outside both), the row's quantities would disclose another site's plan or order: `row_type` and
+  `row` are reported, the four quantities are null, and no advisory check is possible.
+  Withholding discloses only that something outside the site shares the row. Cancelled orders are
+  ignored, as ERPNext ignores them; a row without a warehouse names no site. Both row types (plan
+  item and sub-assembly) follow the same rule. Membership is per site: a principal granted two
+  sites of one Company sees a row shared between them as withheld from each.
 - **Known:** all six members are present.
 
-The withholding check and the computation read the same snapshot (the read runs at MariaDB's
-REPEATABLE READ). Job-card process loss is the existing `operations[].quantities.process_loss`.
+The withholding check and ERPNext's committed-quantity read (a plain, non-locking read) must see
+the same orders. Frappe runs a request in one transaction at the server's default REPEATABLE READ;
+the quantities are withheld unless the session reports autocommit off and REPEATABLE READ or
+SERIALIZABLE, so a server configured for READ COMMITTED withholds them rather than risk an order
+joining the row between the two reads. Job-card process loss is the existing `operations[].quantities.process_loss`.
 
 Capabilities add `erp_settings`:
 
 | Member | Meaning |
 |---|---|
-| `overproduction_allowance_percentage` | Manufacturing Settings `overproduction_percentage_for_work_order` (exact decimal; empty is `"0"`), truncated toward zero to 9 fraction digits: Frappe stores a script's `100/3` as `33.333333333333336`, reported as `"33.333333333"`, never more permissive than the ERP's own value. Null when the stored value cannot be expressed (negative, which the ERP form accepts; 10^12 or more; not a number): make no advisory check from it, the ERP's check at posting decides. A single odd setting never stops `capabilities` |
+| `overproduction_allowance_percentage` | Manufacturing Settings `overproduction_percentage_for_work_order` (exact decimal; empty is `"0"`), truncated toward zero to 9 fraction digits: Frappe stores a script's `100/3` as `33.333333333333336`, reported as `"33.333333333"`, never above the stored value. ERPNext computes with the float of the stored value, so a limit derived from the report can differ from the ERP's in the last digits; it stays advisory and the ERP's check at posting decides. Null when the stored value cannot be expressed (negative, which the ERP form accepts; 10^12 or more; not a number): make no advisory check from it, the ERP's check at posting decides. A single odd setting never stops `capabilities` |
 | `quantity_precision` | The fewest fraction digits any quantity field the posting writes keeps (0–9); a declared quantity with more digits is refused (`precision_exceeded`) |
 | `backflush_basis` | The site default (`backflush_raw_materials_based_on`); a BOM can override it, so use the order's `backflush_basis` |
 | `order_created_batches` | `make_serial_no_batch_from_work_order` (ADR-0010 O4 route 2) |
@@ -654,10 +665,12 @@ Administrator.
 - The detail rule "linked records are referenced by name only" is narrowed to the facts above.
 - The posted-output read is specified now and implemented with the posting (increment 2).
 - Review corrections before the pull request: the plan row's quantities are withheld when the row
-  is shared outside the caller's site or the plan belongs to another Company (they disclosed the
-  other orders' quantity); the allowance is truncated or null instead of failing `capabilities`
-  for every site; a commit that fails and cannot be checked answers `CommandOutcomeUnknown` (an
-  EN-02 path that could answer 417 or 403 after a committed command).
+  is shared outside the caller's site, names another site's warehouse, the plan belongs to another
+  Company, or the reads cannot share one snapshot (they disclosed the other orders' quantity); the
+  allowance is truncated or null instead of failing `capabilities` for every site; a commit that
+  fails and cannot be checked, or whose receipt another transaction changed before the check,
+  answers `CommandOutcomeUnknown` (EN-02 paths that could answer 417 or 403 after a committed
+  command or fence).
 
 ## Not implemented
 

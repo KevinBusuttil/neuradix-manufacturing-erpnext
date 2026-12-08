@@ -48,14 +48,23 @@ WORK_ORDER_COLUMNS = """
     creation, from_wip_warehouse, track_semi_finished_goods, production_plan_item,
     production_plan_sub_assembly_item
 """
+# Order reference field: (row DocType, planned quantity field, row warehouse field, row type).
 PLAN_ROWS = {
-    "production_plan_item": ("Production Plan Item", "planned_qty", "production_plan_item"),
+    "production_plan_item": (
+        "Production Plan Item",
+        "planned_qty",
+        "warehouse",
+        "production_plan_item",
+    ),
     "production_plan_sub_assembly_item": (
         "Production Plan Sub Assembly Item",
         "qty",
+        "fg_warehouse",
         "sub_assembly_item",
     ),
 }
+# Isolation levels under which a transaction's plain reads all see one snapshot (InnoDB).
+SNAPSHOT_ISOLATION = frozenset({"REPEATABLE-READ", "SERIALIZABLE"})
 
 
 class ContractDataError(Exception):
@@ -332,9 +341,11 @@ def _plan_row(site, row):
     submitted orders)``; the same helpers are used here, without their row lock.
 
     ERPNext counts the row's other orders whatever their Company or warehouses. When the plan
-    belongs to another Company, or another draft or submitted order on the row lies outside the
-    caller's site, the row's quantities would disclose that order's quantity: they are withheld
-    (null) and only the row's identity is reported. Both reads see the request's one snapshot.
+    belongs to another Company, the row names a warehouse outside the caller's site, or another
+    draft or submitted order on the row lies outside it, the row's quantities would disclose
+    another site's plan or order: they are withheld (null) and only the row's identity is
+    reported. They are also withheld unless the confinement check and ERPNext's quantity read
+    see one snapshot (:func:`reads_share_one_snapshot`).
     """
     from erpnext.manufacturing.doctype.production_plan.production_plan import (
         round_up_to_whole_unit,
@@ -355,11 +366,11 @@ def _plan_row(site, row):
     if len(references) != 1:
         return invalid  # the ERP refuses posting for an order naming no row, or two
     reference_field = references[0]
-    row_doctype, qty_field, row_type = PLAN_ROWS[reference_field]
+    row_doctype, qty_field, warehouse_field, row_type = PLAN_ROWS[reference_field]
     reference_name = row.get(reference_field)
     found = frappe.db.sql(
         f"""
-        select name, `{qty_field}` AS planned_float, stock_uom,
+        select name, `{qty_field}` AS planned_float, stock_uom, `{warehouse_field}` AS warehouse,
             process_loss_percentage AS loss_float,
             CAST(`{qty_field}` AS CHAR) AS planned,
             CAST(process_loss_percentage AS CHAR) AS process_loss_percentage
@@ -371,7 +382,10 @@ def _plan_row(site, row):
     if not found:
         return invalid
     plan_row = found[0]
-    if not _plan_row_confined(site, row, reference_field, reference_name):
+    if not (
+        reads_share_one_snapshot(_session_settings())
+        and _plan_row_confined(site, row, plan_row, reference_field, reference_name)
+    ):
         return {
             "row_type": row_type,
             "row": plan_row.name,
@@ -418,12 +432,37 @@ def _plan_row(site, row):
     }
 
 
-def _plan_row_confined(site, row, reference_field, reference_name):
+def _session_settings():
+    return dict(
+        frappe.db.sql(
+            "show session variables where Variable_name in "
+            "('transaction_isolation', 'tx_isolation', 'autocommit')"
+        )
+    )
+
+
+def reads_share_one_snapshot(settings):
+    """True when the session's plain reads run in one transaction that keeps one snapshot.
+
+    Frappe runs a request in one transaction (autocommit off) at the server's default isolation,
+    REPEATABLE READ on MariaDB, and ERPNext's committed-quantity read is a plain read. On a server
+    configured for READ COMMITTED, or with autocommit, an order outside the site could join the
+    row between the confinement check and that read. MariaDB 11.1+ names the isolation variable
+    ``transaction_isolation``; earlier versions only ``tx_isolation``.
+    """
+    level = settings.get("transaction_isolation") or settings.get("tx_isolation")
+    return settings.get("autocommit") == "OFF" and level in SNAPSHOT_ISOLATION
+
+
+def _plan_row_confined(site, row, plan_row, reference_field, reference_name):
     """True when nothing outside the caller's site shares the order's plan row.
 
-    ``reference_field`` is a ``PLAN_ROWS`` key, never caller input. Cancelled orders are ignored:
-    ERPNext no longer counts them, and their quantity is not part of the row's state.
+    ``reference_field`` is a ``PLAN_ROWS`` key, never caller input. A row without a warehouse
+    names no site. Cancelled orders are ignored: ERPNext no longer counts them, and their
+    quantity is not part of the row's state.
     """
+    if plan_row.warehouse and plan_row.warehouse not in site.warehouses:
+        return False
     plan_company = frappe.db.sql(
         "select company from `tabProduction Plan` where name = %(plan)s",
         {"plan": row.production_plan},

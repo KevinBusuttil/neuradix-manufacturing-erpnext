@@ -29,7 +29,7 @@ import frappe
 from frappe.app import application
 from werkzeug.test import Client
 
-from neuradix_manufacturing_erpnext.integration import canonical, operations
+from neuradix_manufacturing_erpnext.integration import canonical, commands, operations
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
     FENCE_KEY_WAIT_SECONDS,
@@ -403,6 +403,8 @@ class TestCommandHttp(RealSiteTestCase):
                 command = make_command(behaviour)
                 failed = self.submit(command)
                 self.assertEqual(failed.status, 500, failed.body)
+                # Nothing was committed, so the failure itself is the answer, not "unknown".
+                self.assertNotEqual(failed.exc_type, "CommandOutcomeUnknown", failed.body)
                 self.assertIsNone(self.stored(command["key"]))
                 self.assertEqual(self.todos(command), 0)
                 self.assertNotIn(command["key"], synthetic.after_commit_ran)
@@ -430,6 +432,54 @@ class TestCommandHttp(RealSiteTestCase):
             self.outcome(command["key"]), SCHEMA_COMMAND_OUTCOME, "committed"
         )
         self.assertEqual(self.assert_result(self.submit(command), "committed", True), lookup)
+        self.assertEqual(self.todos(command), 1)
+
+    def test_a_failed_commit_on_a_fenced_key_leaves_the_fence(self):
+        # The receipt read back is the fence as the transaction found it: nothing was committed.
+        command = make_command("fail_at_commit", generation=2)
+        fenced = self.assert_status(self.fence(command["key"], 1), SCHEMA_FENCE_RESULT, "fenced")
+        failed = self.submit(command)
+        self.assertEqual(failed.status, 500, failed.body)
+        self.assertNotEqual(failed.exc_type, "CommandOutcomeUnknown", failed.body)
+        lookup = self.outcome(command["key"])
+        self.assertEqual(self.assert_status(lookup, SCHEMA_COMMAND_OUTCOME, "fenced"), fenced)
+        self.assertEqual(self.todos(command), 0)
+        receipt = self.assert_result(self.submit(command), "committed", False)
+        self.assertEqual((receipt["applied_generation"], receipt["fenced_through"]), (2, 1))
+
+    def test_a_commit_superseded_before_its_check_answers_unknown(self):
+        # A fence's SQL COMMIT succeeds, then an after_commit callback raises a 417-class error.
+        # Before the fence reads its receipt back, a later generation applies the key. The row is
+        # neither the fence's nor as the fence found it: "nothing recorded" would be false.
+        command = make_command()
+        key = command["key"]
+        state = {"armed": True}
+        new_receipt, rollback = commands._new_receipt, commands._rollback
+
+        def fail_after_commit():
+            state["failed"] = True
+            raise frappe.ValidationError("injected validation error after commit")
+
+        def arming_new_receipt(*args, **kwargs):
+            if state.pop("armed", False):
+                frappe.db.after_commit.add(fail_after_commit)
+            return new_receipt(*args, **kwargs)
+
+        def racing_rollback():
+            rollback()
+            if state.pop("failed", False):
+                state["later"] = self.submit(with_generation(command, 2))
+
+        with (
+            patch.object(commands, "_new_receipt", arming_new_receipt),
+            patch.object(commands, "_rollback", racing_rollback),
+        ):
+            answer = self.fence(key, 1)
+        self.assert_error(answer, 500, "CommandOutcomeUnknown")
+        receipt = self.assert_result(state["later"], "committed", False)
+        self.assertEqual((receipt["applied_generation"], receipt["fenced_through"]), (2, 1))
+        lookup = self.outcome(key)
+        self.assertEqual(self.assert_status(lookup, SCHEMA_COMMAND_OUTCOME, "committed"), receipt)
         self.assertEqual(self.todos(command), 1)
 
     def test_lost_response_is_recovered_by_lookup_and_resend(self):

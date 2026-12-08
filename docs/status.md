@@ -86,6 +86,21 @@ fixed:
   check read failed answered that 417 (reproduced: "nothing recorded" for a committed command). It
   now answers 500 `CommandOutcomeUnknown`. Mutation caught: the old re-raise.
 
+A second round, run because the first found important issues, found and fixed:
+
+- **Outcome truth (fence):** a fence whose `after_commit` callback raised, and whose key a later
+  generation applied before the check, answered the 417. The check now compares the receipt with
+  its state before the transaction: unchanged answers the error, anything else
+  `CommandOutcomeUnknown`. Test: the race forced with patched internals over real HTTP threads.
+  Mutations caught: the old re-raise (417 returned), a fenced key's prior state dropped.
+- **Scope:** the row's own warehouse could name another site (now withheld), and the one-snapshot
+  assumption is now checked (withheld unless autocommit is off at REPEATABLE READ or
+  SERIALIZABLE). Sub-assembly rows are now tested. Mutations caught: no warehouse check, no
+  snapshot guard, no autocommit condition, assembly-row reference hard-coded.
+- Accepted as documented: a failure before the commit with a failed check answers unknown;
+  principals granted two sites see rows shared between them withheld; the reported allowance is
+  advisory against ERPNext's float.
+
 ## EN-02 evidence (merged in PR #5, 6 December 2026)
 
 Executed in a cloud workspace on the local disposable bench of the EN-01 v16 record: Frappe

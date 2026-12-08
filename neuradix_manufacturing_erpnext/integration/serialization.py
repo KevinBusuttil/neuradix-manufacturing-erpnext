@@ -74,10 +74,11 @@ def allowance_decimal(value):
 
     Frappe stores a single DocType's value as given, so a script can store ``100/3`` as
     ``33.333333333333336``; ERPNext then computes with that value's float. The report keeps at most
-    9 fraction digits, truncated toward zero, so it is never more permissive than the ERP's own
-    value. A negative value (the ERP form allows one), one of 10^12 or more, or one that is not a
-    finite number is reported as None: the ERP applies an allowance the contract cannot express.
-    A single odd setting therefore never stops ``capabilities``.
+    9 fraction digits, truncated toward zero, so it never exceeds the stored value; a limit derived
+    from it stays advisory against the ERP's float. A negative value (the ERP form allows one), one
+    of 10^12 or more, or one that is not a finite number is reported as None: the ERP applies an
+    allowance the contract cannot express. A single odd setting therefore never stops
+    ``capabilities``.
     """
     if value in (None, ""):
         return "0"
