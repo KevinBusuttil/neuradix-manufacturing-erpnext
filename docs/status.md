@@ -50,7 +50,7 @@ fails. The tests fail when any part is removed (six mutations). A refused save's
 entry stays queued in Redis, as after any Frappe rollback; ADR-0010 proposes how EN-03 avoids it.
 No posting operation exists; `post_production` stays false.
 
-## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; not merged)
+## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; in review in PR #8, not merged)
 
 Specified in the [contract](api-contract.md#output-recording-en-03-contract-050-draft): the
 `neuradix.erpnext.record_production_output` payload, result and refusal codes (not executable:
