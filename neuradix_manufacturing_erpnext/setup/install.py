@@ -20,7 +20,7 @@ posting operation's fixed purpose are the control.
 
 import frappe
 import frappe.permissions
-from frappe.permissions import add_permission, rights
+from frappe.permissions import add_permission
 
 from neuradix_manufacturing_erpnext.integration.constants import (
     INTEGRATION_ROLE,
@@ -105,8 +105,18 @@ def ensure_work_order_read():
     ensure_exact_permission(WORK_ORDER, INTEGRATION_ROLE, GRANTED_RIGHTS)
 
 
+def permission_flags():
+    """Every Check field of Custom DocPerm: the rights, ``mask`` and ``if_owner``."""
+    meta = frappe.get_meta("Custom DocPerm")
+    return [df.fieldname for df in meta.fields if df.fieldtype == "Check"]
+
+
 def ensure_exact_permission(doctype, role, granted):
-    """Exactly one Custom DocPerm row of ``role`` on ``doctype``: permlevel 0, ``granted`` only."""
+    """Exactly one Custom DocPerm row of ``role`` on ``doctype``: permlevel 0, ``granted`` only.
+
+    Every other Check field is cleared, including ``mask``, which ``frappe.permissions.rights``
+    does not list.
+    """
     filters = {"parent": doctype, "role": role}
     rows = frappe.get_all("Custom DocPerm", filters=filters, pluck="name", order_by="name asc")
     if not rows:
@@ -115,7 +125,7 @@ def ensure_exact_permission(doctype, role, granted):
     keep, extra = rows[0], rows[1:]
     for name in extra:
         frappe.delete_doc("Custom DocPerm", name, ignore_permissions=True, force=True)
-    values = {right: int(right in granted) for right in rights}
+    values = {flag: int(flag in granted) for flag in permission_flags()}
     values.update(permlevel=0, if_owner=0)
     frappe.db.set_value("Custom DocPerm", keep, values)
     frappe.clear_cache(doctype=doctype)
@@ -152,7 +162,7 @@ def remove_integration_access():
 
 
 def _permission_rows(doctype_table, doctype):
-    fields = ["role", "permlevel", "if_owner", *rights]
+    fields = ["role", "permlevel", *permission_flags()]
     rows = frappe.get_all(doctype_table, filters={"parent": doctype}, fields=fields)
     return sorted(tuple(int(row[f]) if f != "role" else row[f] for f in fields) for row in rows)
 

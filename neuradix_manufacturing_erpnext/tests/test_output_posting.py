@@ -20,13 +20,14 @@ from unittest.mock import patch
 
 import frappe
 from frappe.permissions import rights
-from frappe.utils import add_days, flt, getdate, nowdate
+from frappe.utils import add_days, flt, getdate, now_datetime, nowdate
 
 from neuradix_manufacturing_erpnext.api import v1
 from neuradix_manufacturing_erpnext.integration import fingerprint as fp
 from neuradix_manufacturing_erpnext.integration import output_posting
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
+    INTEGRATION_ROLE,
     OUTPUT_COMMAND_TYPE,
     OUTPUT_PAYLOAD_SCHEMA,
     POSTER_ROLE,
@@ -36,7 +37,11 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     SCHEMA_COMMAND_RESULT,
     SCHEMA_PRODUCTION_OUTPUT,
 )
-from neuradix_manufacturing_erpnext.setup.install import POSTER_RIGHTS, ensure_integration_access
+from neuradix_manufacturing_erpnext.setup.install import (
+    POSTER_RIGHTS,
+    ensure_integration_access,
+    permission_flags,
+)
 from neuradix_manufacturing_erpnext.tests import fixtures as fx
 from neuradix_manufacturing_erpnext.tests import synthetic_operation as synthetic
 from neuradix_manufacturing_erpnext.tests.base import RealSiteTestCase
@@ -345,6 +350,24 @@ class TestOutputPosting(RealSiteTestCase):
         )
         self.assertEqual(rows, [code])
 
+    def test_a_new_lot_dated_after_the_erps_today_is_refused(self):
+        for produced_on in (str(add_days(nowdate(), 1)), "9999-12-31"):
+            with self.subTest(produced_on=produced_on):
+                order_name = self.order(item=fx.LOT_ITEM)
+                value = lot(production_date=produced_on)
+                answer = self.post(output_command(self.payload(order_name, lot=value)))
+                self.rejected(answer, "lot_date_in_future")
+                frappe.db.rollback()
+                self.assertFalse(frappe.db.exists("Batch", value["code"]))
+                self.assertEqual(self.entries(order_name), [])
+        # A continuation keeps its batch's dates, so its own date is not used.
+        opening, continuation = self.order(item=fx.LOT_ITEM), self.order(item=fx.LOT_ITEM)
+        value = lot()
+        self.committed(self.post(output_command(self.payload(opening, lot=value))))
+        later = dict(value, continues_existing=True, production_date=str(add_days(nowdate(), 1)))
+        result = self.committed(self.post(output_command(self.payload(continuation, lot=later))))
+        self.assertEqual(result["result"]["batch"]["manufacturing_date"], value["production_date"])
+
     def test_a_continued_lot_reuses_its_batch_and_dates_and_an_opening_one_conflicts(self):
         first, second, third = (self.order(item=fx.LOT_ITEM) for _ in range(3))
         opening = lot(production_date=str(add_days(nowdate(), -2)))
@@ -378,6 +401,45 @@ class TestOutputPosting(RealSiteTestCase):
                 answer = self.post(output_command(self.payload(order_name, lot=value)))
                 self.rejected(answer, "batch_conflict")
                 self.assertEqual(self.entries(order_name), [])
+
+    def test_lot_codes_the_erp_cannot_hold_as_named_are_refused(self):
+        order_name = self.order(item=fx.LOT_ITEM)
+        # Frappe refuses '<' and '>' in a name: the contract refuses them before anything runs.
+        answer = self.post(output_command(self.payload(order_name, lot=lot("NXA<1>"))))
+        self.error(answer, 417, "InvalidCommand")
+        # Names Frappe refuses for any document of the DocType: a durable rejection, not a 409.
+        for code in ("Batch", f"New Batch {uuid.uuid4().hex[:6]}"):
+            with self.subTest(code=code):
+                command = output_command(self.payload(order_name, lot=lot(code)))
+                self.rejected(self.post(command), "erp_validation")
+                self.assertTrue(self.post(command).message["replayed"])
+        # A batch named otherwise already carries the code as its batch_id.
+        code = f"NXU-{uuid.uuid4().hex[:8]}"
+        held = frappe.get_doc({"doctype": "Batch", "batch_id": code, "item": fx.LOT_ITEM}).insert()
+        frappe.db.sql("update tabBatch set name = %s where name = %s", (f"{code}-X", held.name))
+        frappe.db.commit()
+        self.rejected(
+            self.post(output_command(self.payload(order_name, lot=lot(code)))), "batch_conflict"
+        )
+        # The site names batches its own way.
+        rule = frappe.get_doc(
+            {"doctype": "Document Naming Rule", "document_type": "Batch", "prefix": "NXRULE-.####"}
+        ).insert(ignore_permissions=True)
+        frappe.db.commit()
+        self.addCleanup(self._delete_committed, "Document Naming Rule", rule.name)
+        renamed = lot()
+        self.rejected(
+            self.post(output_command(self.payload(order_name, lot=renamed))),
+            "lot_policy_mismatch",
+        )
+        frappe.db.rollback()
+        self.assertFalse(frappe.get_all("Batch", filters={"batch_id": renamed["code"]}))
+        self.assertEqual(self.entries(order_name), [])
+
+    def _delete_committed(self, doctype, name):
+        frappe.db.rollback()
+        frappe.delete_doc(doctype, name, ignore_permissions=True, force=True)
+        frappe.db.commit()
 
     def test_a_lot_past_its_expiry_is_refused_and_one_expiring_today_posts(self):
         days = fx.LOT_SHELF_LIFE_DAYS
@@ -476,6 +538,45 @@ class TestOutputPosting(RealSiteTestCase):
         answer = self.post(output_command(self.payload(order_name, good="1.5")))
         self.rejected(answer, "precision_exceeded")
 
+    def test_quantities_the_erp_would_round_are_a_precision_refusal(self):
+        # At precision 9 ERPNext's float rounding keeps quantities below 10^6 only: under the
+        # default rounding flt(7128174073, 9) is 7128174072.999999.
+        self.site_float_precision(9)
+        order_name = self.order()
+        for good, loss in (("1000000", "0"), ("999999.5", "0.5"), ("7128174073", "0")):
+            with self.subTest(good=good, loss=loss):
+                payload = self.payload(order_name, good=good, loss=loss)
+                self.rejected(self.post(output_command(payload)), "precision_exceeded")
+        self.assertEqual(self.entries(order_name), [])
+        # Below the bound a nine-digit fraction posts exactly.
+        payload = self.payload(order_name, good="1.123456789")
+        result = self.committed(self.post(output_command(payload)))["result"]
+        self.assertEqual(result["finished_quantity"], "1.123456789")
+
+    def site_float_precision(self, digits):
+        previous = frappe.db.get_default("float_precision")
+        self.assertIsNotNone(previous)
+        frappe.db.set_default("float_precision", str(digits))
+        frappe.db.commit()
+        self.addCleanup(self._restore_default, "float_precision", previous)
+
+    def _restore_default(self, key, value):
+        frappe.db.rollback()
+        frappe.db.set_default(key, value)
+        frappe.db.commit()
+
+    def test_the_allowance_bound_is_decided_as_erpnext_decides_it(self):
+        # ERPNext's float bound for 1 at 36 % is 1.3599999999999999: 1.36 is above it.
+        self.committed_setting(
+            "Manufacturing Settings", "overproduction_percentage_for_work_order", 36
+        )
+        at_bound = self.order(qty="1")
+        answer = self.post(output_command(self.payload(at_bound, good="1.36")))
+        self.rejected(answer, "over_tolerance")
+        self.assertEqual(self.entries(at_bound), [])
+        within = self.order(qty="1")
+        self.committed(self.post(output_command(self.payload(within, good="1.359"))))
+
     def test_erpnext_refusals_map_to_stable_codes(self):
         over_plan = self.order(qty="2")
         self.rejected(
@@ -525,6 +626,108 @@ class TestOutputPosting(RealSiteTestCase):
         self.separate_finished_goods_account()
         self.rejected(self.post(output_command(self.payload(order_name))), "period_closed")
         self.assertEqual(len(self.entries(order_name)), 1)
+
+    def test_a_ledger_row_committed_meanwhile_is_retryable_and_a_future_one_is_period_closed(self):
+        # Only users holding this role may post before an item and warehouse's latest ledger row.
+        self.committed_setting(
+            "Stock Settings",
+            "role_allowed_to_create_edit_back_dated_transactions",
+            "System Manager",
+        )
+        finished_goods = fx.site_warehouse(fx.SITE_A1, fx.FG)
+
+        def receipt(moment):
+            entry = frappe.get_doc(
+                {
+                    "doctype": "Stock Entry",
+                    "purpose": "Material Receipt",
+                    "stock_entry_type": "Material Receipt",
+                    "company": fx.ALPHA.name,
+                    "set_posting_time": 1,
+                    "posting_date": moment.date(),
+                    "posting_time": moment.time(),
+                    "items": [
+                        {
+                            "item_code": fx.FG_ITEM,
+                            "t_warehouse": finished_goods,
+                            "qty": 1,
+                            "basic_rate": 1,
+                        }
+                    ],
+                }
+            )
+            entry.insert()
+            entry.submit()
+            frappe.db.commit()
+            return entry.name
+
+        # The race, made deterministic: the posting is dated as if validated 10 s ago, and another
+        # receipt of the finished item, dated 5 s ago, committed meanwhile. A resend posts.
+        order_name = self.order()
+        command = output_command(self.payload(order_name))
+        receipt(now_datetime() - dt.timedelta(seconds=5))
+        earlier = now_datetime() - dt.timedelta(seconds=10)
+        with patch("erpnext.utilities.transaction_base.now_datetime", return_value=earlier):
+            self.error(self.post(command), 503, "CommandRetryable")
+        self.assertEqual(self.entries(order_name), [])
+        self.assertIsNone(frappe.db.get_value(RECEIPT_DOCTYPE, command["key"]))
+        self.committed(self.post(command))
+
+        # A row dated in the future blocks posting at now until then: not a race.
+        future = receipt(now_datetime() + dt.timedelta(hours=1))
+        self.addCleanup(self._cancel_committed, "Stock Entry", future)
+        later_order = self.order()
+        answer = self.post(output_command(self.payload(later_order)))
+        self.rejected(answer, "period_closed")
+        self.assertEqual(self.entries(later_order), [])
+
+    def _cancel_committed(self, doctype, name):
+        frappe.db.rollback()
+        frappe.get_doc(doctype, name).cancel()
+        frappe.db.commit()
+
+    def test_a_plain_refusal_is_attributed_to_the_function_that_raised_it(self):
+        namespace = {"ValidationError": frappe.ValidationError}
+        sources = {
+            "/apps/frappe/frappe/utils/messages.py": "def throw(message):\n"
+            "    raise ValidationError(message)\n",
+            "/apps/erpnext/erpnext/manufacturing/doctype/production_plan/"
+            "work_order_quantities.py": "def lock_plan_row():\n    throw('no plan row')\n",
+            "/apps/erpnext/erpnext/stock/doctype/stock_entry/stock_entry.py": (
+                "def validate_qty_against_transferred_qty(inner):\n"
+                "    if inner:\n"
+                "        lock_plan_row()\n"
+                "    throw('more than transferred')\n"
+                "def validate_finished_goods():\n"
+                "    raise ValidationError('above the allowance')\n"
+            ),
+        }
+        for path, source in sources.items():
+            exec(compile(source, path, "exec"), namespace)
+        cases = {
+            "the mapped check throws": (
+                lambda: namespace["validate_qty_against_transferred_qty"](False),
+                "exceeds_transferred",
+            ),
+            "a callee of the mapped check throws": (
+                lambda: namespace["validate_qty_against_transferred_qty"](True),
+                None,
+            ),
+            "the mapped check raises itself": (
+                namespace["validate_finished_goods"],
+                "finished_goods",
+            ),
+        }
+        for label, (run, expected) in cases.items():
+            with self.subTest(label):
+                # Caught here: assertRaises keeps the exception without its traceback.
+                try:
+                    run()
+                except frappe.ValidationError as exc:
+                    self.assertIsNotNone(exc.__traceback__)
+                    self.assertEqual(output_posting.raising_check(exc), expected)
+                else:
+                    self.fail("nothing was raised")
 
     def separate_finished_goods_account(self):
         account = f"NX Test FG Stock - {fx.ALPHA.abbr}"
@@ -666,17 +869,32 @@ class TestOutputPosting(RealSiteTestCase):
         stock_entry = frappe.get_all(
             "Custom DocPerm", filters={"parent": "Stock Entry", "role": POSTER_ROLE}, pluck="name"
         )[0]
-        frappe.db.set_value("Custom DocPerm", stock_entry, {"cancel": 1, "amend": 1, "delete": 1})
+        frappe.db.set_value(
+            "Custom DocPerm", stock_entry, {"cancel": 1, "amend": 1, "delete": 1, "mask": 1}
+        )
+        reader_row = frappe.get_all(
+            "Custom DocPerm",
+            filters={"parent": "Work Order", "role": INTEGRATION_ROLE},
+            pluck="name",
+        )[0]
+        frappe.db.set_value("Custom DocPerm", reader_row, {"mask": 1, "if_owner": 1})
         self.addCleanup(frappe.clear_cache, doctype="ToDo")
         ensure_integration_access()
+        flags = permission_flags()
+        # mask is a Check field outside frappe.permissions.rights; every flag is reset.
+        self.assertIn("mask", set(flags) - set(rights))
         rows = frappe.get_all(
             "Custom DocPerm",
-            filters={"role": POSTER_ROLE},
-            fields=["parent", "permlevel", "if_owner", *rights],
+            filters={"role": ["in", [POSTER_ROLE, INTEGRATION_ROLE]]},
+            fields=["parent", "role", "permlevel", *flags],
         )
-        granted = {row.parent: frozenset(right for right in rights if row[right]) for row in rows}
-        self.assertEqual(granted, dict(POSTER_RIGHTS))
-        self.assertEqual({(row.permlevel, row.if_owner) for row in rows}, {(0, 0)})
+        granted = {
+            (row.role, row.parent): frozenset(flag for flag in flags if row[flag]) for row in rows
+        }
+        expected = {(POSTER_ROLE, doctype): rights for doctype, rights in POSTER_RIGHTS.items()}
+        expected[(INTEGRATION_ROLE, "Work Order")] = frozenset({"read"})
+        self.assertEqual(granted, expected)
+        self.assertEqual({row.permlevel for row in rows}, {0})
         self.assertFalse(frappe.get_all("DocPerm", filters={"role": POSTER_ROLE}))
         self.assertEqual(frappe.db.get_value("Role", POSTER_ROLE, "desk_access"), 0)
 
@@ -737,6 +955,15 @@ class TestOutputPosting(RealSiteTestCase):
             (deleted.message["output"]["state"], deleted.message["output"]["rows"]),
             ("deleted", []),
         )
+        # Frappe gives the deleted name to the next entry of the series: the read still answers
+        # deleted for this key, and the new entry belongs to the new key only.
+        other_order = self.order()
+        other = output_command(self.payload(other_order))
+        other_entry = self.committed(self.post(other))["result"]["stock_entry"]
+        self.assertEqual(other_entry, entry_name)
+        self.assertEqual(self.read_output(command["key"]).message["output"]["state"], "deleted")
+        reused = self.read_output(other["key"]).message["output"]
+        self.assertEqual((reused["state"], reused["work_order"]), ("submitted", other_order))
 
     def test_the_output_read_answers_only_committed_output_receipts_of_the_site(self):
         order_name = self.order()

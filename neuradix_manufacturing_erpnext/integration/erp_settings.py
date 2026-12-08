@@ -32,6 +32,11 @@ def quantity_precision():
     return min(frappe.get_precision(doctype, field) for doctype, field in POSTED_QUANTITY_FIELDS)
 
 
+def rounding_precision():
+    """The most fraction digits any posted field keeps: ERPNext rounds each at its own."""
+    return max(frappe.get_precision(doctype, field) for doctype, field in POSTED_QUANTITY_FIELDS)
+
+
 def global_backflush_basis():
     return ser.backflush_basis(single("backflush_raw_materials_based_on"))
 

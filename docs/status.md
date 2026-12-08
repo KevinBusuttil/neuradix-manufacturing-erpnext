@@ -1,7 +1,7 @@
 # Current status and compatibility
 
-Updated: **8 December 2026** (ADR-0010 checks and one EN-02 fix, then EN-03 increment 1, contract
-`0.5.0-draft`, below; neither merged). Merged
+Updated: **8 December 2026** (ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
+`0.5.0-draft`, then increment 2, contract `0.6.0-draft`, below; none merged). Merged
 executable baseline `fb226ff` (PR #5, 6 December 2026; post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
 EN-02 durable command receipts and outcome discovery (selected 5 December 2026), on
 **ERPNext v16 only** (Kevin's explicit decision of 29 November 2026; see the
@@ -9,7 +9,8 @@ EN-02 durable command receipts and outcome discovery (selected 5 December 2026),
 contract `0.4.0-draft`, **development** maturity, evidence below. The previous baseline was
 `550f250` (PR #4, 30 November 2026; post-merge CI run 46370202590 passed), contract `0.3.0-draft`.
 EN-03 (first output posting) is selected: Kevin accepted ADR-0010's business decisions for
-development on 8 December 2026. Its increment 1 (the contract, below) is in review; nothing posts. Not connector certification
+development on 8 December 2026. Its increment 1 (the contract) and increment 2 (posting on test
+configurations only, below) are in review; nothing posts on a production site. Not connector certification
 (EN-05) and not an M2 acceptance claim.
 
 The [approved connector direction](implementation-plan.md#approved-connector-direction) makes
@@ -30,7 +31,7 @@ or certified by this decision.
 | Least-privilege enforcement | Route allowlist for principals (`auth_hooks`), scope hooks on Work Order and its child rows, explicit filters in every method |
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
 | Durable transactional command receipts | Implemented (EN-02, merged in PR #5): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
-| ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`, not executable) in review; posting is increment 2; disabled (`post_stock`/`post_production` false) |
+| ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`) and increment 2 (contract `0.6.0-draft`: posting and the posted-output read, registered only on test configurations) in review; disabled elsewhere (`post_stock`/`post_production` false) |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
@@ -49,6 +50,54 @@ a refused posting leaves no uncommitted document in Frappe's cache; every watche
 fails. The tests fail when any part is removed (six mutations). A refused save's global-search
 entry stays queued in Redis, as after any Frappe rollback; ADR-0010 proposes how EN-03 avoids it.
 No posting operation exists; `post_production` stays false.
+
+## EN-03 increment 2: posting on test configurations, contract 0.6.0-draft (8 December 2026; not merged)
+
+Implemented as the [contract](api-contract.md#posting-increment-2) specifies: the
+`record_production_output` effect (early refusals, the companion's plan or order lock, batch
+creation with the lot's production date, ERPNext's `make_stock_entry` with the declared loss,
+checks after submit, refusal mapping, global search deferred to commit), the posted-output read
+`production_output` and the Poster role with exact rights. Registered only where the site sets
+`allow_tests` and `neuradix_enable_output_posting` (CI does; a production site sets neither);
+`post_production` stays false. The caller is the test suite.
+
+Evidence on the local bench (v16.61.0 pair, MariaDB 10.11.14, site `test.localhost`):
+full bench suite 160 tests OK; fast tests 59 OK; ruff and schema check clean. The posting tests
+commit their orders and entries, so run them on a disposable site;
+`test_request_parameters_cannot_expand_scope` now reads every page, so a site holding over 200
+orders no longer fails it. `test_output_posting` (31 tests) posts over real HTTP threads with API keys, including concurrent postings on one order and on one
+plan, an ERP user posting beside the companion, frozen stock and accounts, cancellation and
+deletion read back, and a company's transaction deletion. Mutations caught (each makes a test
+fail): the Poster check, the Poster-without-Operator rule, the output read opened to Readers, the
+rights check before the batch insert, migrate keeping Poster rows on other DocTypes, global search
+left on during the effect, a lock per order instead of per plan, a batch of another item accepted,
+an opening lot accepting an existing batch.
+
+One adversarial review of the diff (authorization, the Poster role and its one permission bypass,
+the output read): no authorization bypass. Its seven findings and three suspicions were each
+verified twice, by read-only source tracing and by reproduction on the bench; the confirmed ones
+are fixed, each with a test and a mutation the test catches:
+
+- Lot codes with `<` or `>` answered 409 with nothing recorded, every resend alike, and an
+  untracked lot's remarks were sanitized and cut; the codes are now refused by the schema. The
+  batch insert's other refusals (`Batch`, `New Batch …`, a code held as another batch's
+  `batch_id`) are durable codes instead of 409 or 417; a Document Naming Rule on Batch, which
+  renames the batch, is `lot_policy_mismatch` (it gave `erp_validation`, or a 500 with one setting).
+- The reconciliation read trusted the entry name, which Frappe reuses after the newest entry of a
+  series is deleted: it reported another order's entry as the posted output (reproduced). It now
+  requires the remarks line carrying the key.
+- A back-dating refusal caused by a concurrent commit was a durable `period_closed`; it is now 503
+  `CommandRetryable` (a ledger row dated after now stays `period_closed`).
+- The allowance bound (1.36 of 1 at 36 % gave `erp_validation`), quantities ERPNext's float
+  rounding changes at precision 4 or more (`loss_mismatch`; now `precision_exceeded` at 10^(15 − p)
+  or more), plain refusals attributed to a mapped caller instead of the raiser, and `mask` kept by
+  migrate on the integration roles' rows.
+- A new lot dated after the ERP's date posted, lengthening shelf life (and 9999-12-31 gave a 500);
+  now `lot_date_in_future`, a new draft code proposed for ADR-0010.
+- Accepted residual, documented: an Operator without the Poster role can fence its site's output
+  keys. No second review round: the first found no important issue.
+
+Not run: CI on the pushed commit (pending), a production-like site, real tablets.
 
 ## EN-03 increment 1: contract 0.5.0-draft (8 December 2026; in review in PR #8, not merged)
 

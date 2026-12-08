@@ -208,8 +208,9 @@ configuration enables it for tests (`allow_tests` and `neuradix_enable_output_po
 production site sets neither and lists no such type); the method `GET production_output` and its
 error `OutputNotFound` (404); the Poster role, reported by `principal.posting_access`; the lot
 code pattern spells out ECMAScript's white space (Python's and Rust's `\s` differ from it) and also
-refuses C1 control characters. Payloads are otherwise unchanged apart from `contract_version`. A
-`0.5.0-draft` consumer refuses this contract.
+refuses C1 control characters and `<` and `>`; the rejection code `lot_date_in_future`. Payloads
+are otherwise unchanged apart from `contract_version`. A `0.5.0-draft` consumer refuses this
+contract.
 
 `0.5.0-draft` (8 December 2026) replaces `0.4.0-draft` for EN-03's contract: the payload, result and refusal codes of
 `neuradix.erpnext.record_production_output`; the retryable error `CommandRetryable` and the
@@ -525,7 +526,7 @@ members are refused:
 | `good_quantity` | Exact decimal above zero, in the order's stock unit |
 | `loss_quantity` | Exact decimal, zero or more (process loss; required even when zero) |
 | `uom` | The unit the quantities are in; anything other than the order's `stock_uom` is refused (`unit_mismatch`) |
-| `lot` | Null for an untracked item; otherwise `{code, continues_existing, production_date}`: the lot code (1–140 characters, no C0, DEL or C1 control characters, no leading or trailing ECMAScript white space), whether the intent continues an existing lot, and the lot's production date (`YYYY-MM-DD`, ERP time zone; it becomes the batch's manufacturing date) |
+| `lot` | Null for an untracked item; otherwise `{code, continues_existing, production_date}`: the lot code (1–140 characters, no C0, DEL or C1 control characters, no `<` or `>` (Frappe refuses them in a name and sanitizes text holding them), no leading or trailing ECMAScript white space), whether the intent continues an existing lot, and the lot's production date (`YYYY-MM-DD`, ERP time zone, never after the ERP's date at posting for a new lot; it becomes the batch's manufacturing date) |
 | `target_location` | Null for the order's finished-goods warehouse, or a warehouse name that must equal it (`location_mismatch`) |
 | `material_policy` | `as_configured_in_erp` (the only value: consumption follows the ERP's backflush basis) |
 | `occurred_at` | When the output was declared (RFC 3339 with offset), or null; recorded, never used as the posting date |
@@ -537,13 +538,15 @@ manufacturing_date, expiry_date}`, and the Stock Entry in `native_refs`. A rejec
 type carries one of these `rejection_code` values (the schemas bind the set to this command type):
 
 `batch_conflict`, `erp_validation`, `exceeds_transferred`, `insufficient_material`,
-`intent_expired`, `location_mismatch`, `loss_mismatch`, `lot_expired`, `lot_policy_mismatch`,
-`order_cancelled`, `order_changed`, `order_closed`, `order_not_found`, `order_stopped`,
-`over_tolerance`, `period_closed`, `precision_exceeded`, `unit_mismatch`, `unsupported_order`.
+`intent_expired`, `location_mismatch`, `loss_mismatch`, `lot_date_in_future`, `lot_expired`,
+`lot_policy_mismatch`, `order_cancelled`, `order_changed`, `order_closed`, `order_not_found`,
+`order_stopped`, `over_tolerance`, `period_closed`, `precision_exceeded`, `unit_mismatch`,
+`unsupported_order`.
 
 Their meanings and the order of the checks are ADR-0010's; increment 2 implements and tests each
 ([below](#posting-increment-2)). `erp_validation` is the stable code for an ERPNext refusal that
-has no specific code.
+has no specific code. `lot_date_in_future` (added in increment 2, proposed for ADR-0010) is a
+defensive check of O4's bound: a new lot dated after the ERP's date at posting.
 
 **Retryable answer.** The posting locks ERP rows, so a concurrent posting or an ERP user can make it
 meet a deadlock, a lock wait timeout or a snapshot conflict. The companion then rolls the whole
@@ -647,10 +650,14 @@ in the principal's own session:
    `unsupported_order` (serial-tracked order or item, semi-finished tracking, subcontracting
    inward order, BOM process loss above zero, job-card loss recorded); `unit_mismatch`;
    `precision_exceeded` (more fraction digits than `quantity_precision`, or any fraction for a
-   whole-number unit); `over_tolerance` (good plus loss of 10^12 or more); `location_mismatch`;
+   whole-number unit); `over_tolerance` (good plus loss of 10^12 or more); `precision_exceeded`
+   (good plus loss of 10^(15 − p) or more, p the most fraction digits any posted quantity field
+   keeps: ERPNext rounds in floats scaled by 10^p, which keeps quantities exact only below that;
+   at the default precision 3 the bound is the 10^12 above); `location_mismatch`;
    `lot_policy_mismatch` (the item's and order's batch flags differ, a batch item without a lot,
    order-created batches on, or an expiry-tracked item without shelf life); `batch_conflict`;
-   `lot_expired`. These are advisory; the checks after submit decide.
+   `lot_date_in_future` (a new lot's production date after the ERP's date; a continuation's date
+   is not used); `lot_expired`. These are advisory; the checks after submit decide.
 2. A companion lock row keyed `plan:<Production Plan>`, or `order:<Work Order>` for an order
    without a plan, taken before any ERP row: two postings on one plan serialize there and never
    meet in ERPNext's row locks (tested: a second order's posting waits for the first; concurrent
@@ -662,7 +669,10 @@ in the principal's own session:
    date the lot's production date (ERPNext computes the expiry from the item's shelf life) and its
    reference the order. A lot is never renamed, merged or substituted. The insert bypasses
    permission checks, as ERPNext's own automatic batch creation does, only after the principal's
-   Stock Entry create and submit rights are checked. An untracked item's lot code is recorded in
+   Stock Entry create and submit rights are checked. Its refusals are durable: a code Frappe
+   refuses as a name (`Batch`, `New Batch …`) or a batch validation is `erp_validation`, a code
+   another batch carries as its `batch_id` under another name is `batch_conflict`, and a batch
+   the site names otherwise (a Document Naming Rule on Batch) is `lot_policy_mismatch`. An untracked item's lot code is recorded in
    the remarks only. Manufacturing delivers a lot's continuations only after its opening intent
    has committed (increment 3).
 4. The entry: ERPNext's `make_stock_entry` for good plus loss, the declared loss (the finished row
@@ -678,16 +688,21 @@ v16.61.0 in `tests/test_output_posting.py`); every other `ValidationError` is `e
 
 | ERPNext refusal | Code |
 |---|---|
-| `StockOverProductionError`, `OverProductionError`, and `validate_finished_goods`' plain refusal of a For Quantity above the order quantity plus allowance | `over_tolerance` |
+| `StockOverProductionError`, `OverProductionError`, and `validate_finished_goods`' plain refusal of a For Quantity above the order quantity plus allowance (the bound as ERPNext computes it, in floats: 1.36 of 1 at 36 % is above it) | `over_tolerance` |
 | `OperationsNotCompleteError` (raised by `make_stock_entry` itself) | `unsupported_order` |
 | `NegativeStockError`, `BatchNegativeStockError` | `insufficient_material` |
 | `validate_qty_against_transferred_qty` | `exceeds_transferred` |
-| `StockFreezeError`, `ClosedAccountingPeriod`, `BackDatedStockTransaction`, the accounts freeze (`check_freezing_date`), a stock closing entry, a later valuation adjustment | `period_closed` |
+| `StockFreezeError`, `ClosedAccountingPeriod`, `BackDatedStockTransaction` caused by a ledger row dated after now, the accounts freeze (`check_freezing_date`), a stock closing entry, a later valuation adjustment | `period_closed` |
+| `BackDatedStockTransaction` caused by a row another transaction committed after the posting was dated (a race: a resend posts after it) | 503 `CommandRetryable`, nothing recorded |
 | `UOMMustBeIntegerError` | `precision_exceeded` |
 | The order status check (`_validate_work_order`) | the order's status as re-read, else `erp_validation` |
 | A batch validation | `lot_expired` when the finished batch has expired, else `erp_validation` |
 
-A plain refusal is attributed to the innermost of these ERPNext functions on its traceback. The
+A plain refusal is attributed to the ERPNext function that raised it (the caller of
+`frappe.throw`); one raised by a function such a check calls (`lock_plan_row` inside
+`validate_qty_against_transferred_qty`) is `erp_validation`. ERPNext's back-dating check applies
+only while Stock Settings `role_allowed_to_create_edit_back_dated_transactions` names a role the
+principal lacks; the posting is dated when it is validated, so a concurrent commit can trip it. The
 accounts freeze applies only to an entry that makes GL entries: a Manufacture entry whose
 warehouses share one stock account and whose valuation does not change makes none, and ERPNext
 posts it despite the freeze (observed); the stock freeze always applies. A concurrent
@@ -697,8 +712,8 @@ modification (`TimestampMismatchError`), a deadlock or a lock wait timeout answe
 A refused posting leaves no batch, entry, ledger row or global-search entry (tested). Frappe queues
 global-search entries in Redis at save, beyond any rollback, so indexing is off during the effect;
 after commit the entry and a created batch are indexed. A site's own save-time customizations
-(Server Scripts, other apps' hooks) are outside this guarantee and are reviewed per site before
-posting is enabled. Command receipts survive a company's transaction deletion
+(Server Scripts, other apps' hooks, a Document Naming Rule on Batch) are outside this guarantee
+and are reviewed per site before posting is enabled. Command receipts survive a company's transaction deletion
 (`company_data_to_be_ignored`), so a deleted company's postings stay discoverable.
 
 ### Posted output read
@@ -708,7 +723,10 @@ the answer members of the command methods plus `output` = `{stock_entry, state, 
 posted_at, work_order, amended_by, finished_quantity, process_loss_quantity, rows, batch}`, the
 current ERP state of the Stock Entry that a committed output receipt references. `state` is
 `submitted`, `cancelled` or `deleted` (a deleted entry keeps only its name; every other member is
-then null or empty). Manufacturing reconciles with it (cancellations, amendments and deletions done
+then null or empty). The entry is the one of that name whose remarks begin with the intent's
+`Neuradix Manufacturing output intent <key>;`: Frappe gives a deleted entry's name to the next
+entry of its naming series, and that entry reads as `deleted` for this key (tested; remarks are
+fixed once submitted). Manufacturing reconciles with it (cancellations, amendments and deletions done
 in the ERP). Any Operator principal authorized for the site may read it, with or without the
 Poster role. A key with no committed output receipt of this site answers 404 `OutputNotFound`,
 alike for an unknown key, another site's key, another command type's key and a rejected or fenced
@@ -719,8 +737,9 @@ key; an unauthorized site answers 403 and a malformed key 417 `InvalidCommand`.
 Posting needs Stock Entry and batch rights, which the Reader and Operator roles must not gain. The
 role `Neuradix Integration Poster` has desk access off and exactly the rights ADR-0010's validation
 found sufficient: Work Order and BOM read; Stock Entry and Serial and Batch Bundle create, write
-and submit (no cancel, amend or delete). Install and every migrate set exactly these and strip
-anything else granted to it (tested); uninstall removes them and disables the role. A principal
+and submit (no cancel, amend or delete). Install and every migrate set exactly these, clearing
+every other Check field of the row (`mask` and `if_owner` too), and strip anything else granted to
+it (tested); uninstall removes them and disables the role. A principal
 may hold it only together with the Reader and Operator roles; the Poster role without the Operator
 role disqualifies the user (403 on every method), and `principal.posting_access` reports it. These
 rights would also allow other Stock Entry purposes, so Frappe's generic routes stay closed to
@@ -746,6 +765,18 @@ principals (tested: REST v1 insert and list, `frappe.client.insert` and `submit`
   `validate_finished_goods` with a plain error, not `StockOverProductionError` (that one appears
   on the concurrent path); both map to `over_tolerance`. The accounts freeze does not refuse an
   entry without GL entries. The lot code pattern no longer depends on the regex dialect's `\s`.
+- Increment 2 review corrections (verified on the test site, each with a test and a mutation): lot
+  codes refuse `<` and `>` (Frappe's name check answered 409 with nothing recorded, and remarks
+  holding a tag were sanitized and cut); batch creation refusals are durable codes instead of 409
+  or 417; a site's own batch naming is `lot_policy_mismatch`; the allowance bound is computed as
+  ERPNext computes it; quantities ERPNext's float rounding would change are `precision_exceeded`
+  instead of `loss_mismatch`; a back-dating refusal caused by a race is retryable instead of a
+  durable `period_closed`; plain refusals are attributed to the raising function; the output read
+  checks the remarks key (a reused entry name read as the posted output); migrate clears `mask`;
+  a new lot dated after the ERP's date is `lot_date_in_future`.
+- Accepted residual: fencing needs the Operator role only, so an Operator principal without the
+  Poster role can fence its site's output keys, which stops those intents from posting; it cannot
+  post. Both credentials belong to the same Manufacturing deployment and site scope.
 - Review corrections before the pull request: the plan row's quantities are withheld when the row
   is shared outside the caller's site, names another site's warehouse, the plan belongs to another
   Company, or the reads cannot share one snapshot (they disclosed the other orders' quantity); the

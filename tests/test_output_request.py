@@ -163,6 +163,10 @@ class OutputRequestTests(unittest.TestCase):
             "lot code delete": (lot(code="LOT\x7fA"), False),
             "lot code C1 control inside": (lot(code="LOT\x85A"), False),
             "lot code C1 control at the end": (lot(code="LOT\x9f"), False),
+            "lot code less-than": (lot(code="LOT<A"), False),
+            "lot code greater-than at the end": (lot(code="LOT>"), False),
+            "lot code less-than at the start": (lot(code="<LOT"), False),
+            "lot code ampersand": (lot(code="A&B"), True),
             "lot code inner no-break space": (lot(code="LOT\u00a0A"), True),
             "lot code astral character": (lot(code="LOT-\U0001f600"), True),
         }

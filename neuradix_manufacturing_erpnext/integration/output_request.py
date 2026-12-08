@@ -40,12 +40,13 @@ _INSTANT = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})"
     r"(?:\.([0-9]{1,9}))?(Z|([+-])([0-9]{2}):([0-9]{2}))"
 )
-# The schema's lot code pattern, character for character: no control characters (C0, DEL, C1) and
-# no leading or trailing white space, which is ECMAScript's \s spelled out (Python's \s differs).
+# The schema's lot code pattern, character for character: no control characters (C0, DEL, C1), no
+# '<' or '>' (Frappe refuses them in a document name and sanitizes text holding them) and no
+# leading or trailing white space, which is ECMAScript's \s spelled out (Python's \s differs).
 _LOT_WHITE_SPACE = r"\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-_LOT_CONTROL = r"\x00-\x1f\x7f-\x9f"
-_LOT_EDGE = f"[^{_LOT_WHITE_SPACE}{_LOT_CONTROL}]"
-LOT_CODE_PATTERN = f"^{_LOT_EDGE}([^{_LOT_CONTROL}]{{0,138}}{_LOT_EDGE})?$"
+_LOT_REFUSED = r"\x00-\x1f\x7f-\x9f<>"
+_LOT_EDGE = f"[^{_LOT_WHITE_SPACE}{_LOT_REFUSED}]"
+LOT_CODE_PATTERN = f"^{_LOT_EDGE}([^{_LOT_REFUSED}]{{0,138}}{_LOT_EDGE})?$"
 _LOT_CODE = re.compile(LOT_CODE_PATTERN)
 
 
@@ -171,6 +172,11 @@ def fraction_digits(quantity):
     return max(0, -exponent)
 
 
+def remarks_prefix(key):
+    """The start of the remarks line: it identifies the entry the intent posted."""
+    return f"Neuradix Manufacturing output intent {key};"
+
+
 def remarks_line(key, intent):
     """The fixed line the Stock Entry's remarks carry for people (ADR-0010 O11)."""
     lot = intent.lot.code if intent.lot else "none"
@@ -179,4 +185,4 @@ def remarks_line(key, intent):
         if intent.occurred_at is None
         else intent.occurred_at.astimezone(dt.timezone.utc).isoformat(timespec="microseconds")
     )
-    return f"Neuradix Manufacturing output intent {key}; lot {lot}; occurred at {occurred} (UTC)."
+    return f"{remarks_prefix(key)} lot {lot}; occurred at {occurred} (UTC)."

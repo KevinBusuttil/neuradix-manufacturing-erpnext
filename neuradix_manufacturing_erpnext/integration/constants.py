@@ -46,6 +46,7 @@ OUTPUT_REJECTION_CODES = (
     "intent_expired",
     "location_mismatch",
     "loss_mismatch",
+    "lot_date_in_future",
     "lot_expired",
     "lot_policy_mismatch",
     "order_cancelled",

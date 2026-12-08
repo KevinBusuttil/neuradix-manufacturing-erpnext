@@ -1,5 +1,8 @@
 """Posted output read (EN-03): the Stock Entry a committed output receipt references, as it is now.
 
+The entry is the one with the receipt's name whose remarks begin with the intent's key; a name now
+held by another entry (naming series reuse a deleted name) reads as deleted.
+
 Manufacturing reconciles with it: cancellations, amendments and deletions done in the ERP. Only an
 Operator principal authorized for the receipt's site reads it, and only for a committed receipt of
 ``neuradix.erpnext.record_production_output``; anything else answers 404 ``OutputNotFound``. The
@@ -22,6 +25,7 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     SCHEMA_PRODUCTION_OUTPUT,
 )
 from neuradix_manufacturing_erpnext.integration.output_posting import posting_datetime
+from neuradix_manufacturing_erpnext.integration.output_request import remarks_prefix
 
 STOCK_ENTRY = "Stock Entry"
 
@@ -41,7 +45,7 @@ def production_output(site_id, key):
             raise OutputNotFound()
         entry_name = _entry_reference(stored.native_refs)
         zone, body = commands.envelope(SCHEMA_PRODUCTION_OUTPUT, site, key)
-        body["output"] = describe(entry_name, zone)
+        body["output"] = describe(entry_name, key, zone)
     return body
 
 
@@ -52,10 +56,10 @@ def _entry_reference(native_refs):
     raise ser.ContractValueError("A committed output receipt names no Stock Entry")
 
 
-def describe(entry_name, zone):
+def describe(entry_name, key, zone):
     rows = frappe.db.sql(
         """
-        select name, docstatus, modified, posting_date, posting_time, work_order,
+        select name, docstatus, modified, posting_date, posting_time, work_order, remarks,
             CAST(fg_completed_qty AS CHAR) AS fg_completed_qty,
             CAST(process_loss_qty AS CHAR) AS process_loss_qty
         from `tabStock Entry` where name = %(name)s
@@ -63,7 +67,13 @@ def describe(entry_name, zone):
         {"name": entry_name},
         as_dict=True,
     )
-    if not rows or rows[0].name != entry_name:
+    if (
+        not rows
+        or rows[0].name != entry_name
+        or not (rows[0].remarks or "").startswith(remarks_prefix(key))
+    ):
+        # Gone, or the name now belongs to another entry: Frappe reuses the newest name of a
+        # naming series once its document is deleted. Remarks are fixed once submitted.
         return _deleted(entry_name)
     header = rows[0]
     items = frappe.db.sql(

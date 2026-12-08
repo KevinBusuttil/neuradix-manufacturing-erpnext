@@ -11,9 +11,10 @@ Order of work, inside the command layer's READ COMMITTED transaction and effect 
 1. Early refusals from plain reads, in ADR-0010's order: ``intent_expired``, ``order_not_found``,
    ``order_cancelled``/``order_stopped``/``order_closed``, ``order_changed`` (fingerprint ``wo1``),
    ``unsupported_order`` (S1-S3, S6), ``unit_mismatch``, ``precision_exceeded``,
-   ``over_tolerance`` (a quantity no DECIMAL(21,9) column holds), ``location_mismatch``,
-   ``lot_policy_mismatch``, ``batch_conflict``, ``lot_expired``. They read without locks and are
-   advisory; the checks below decide.
+   ``over_tolerance`` (a quantity no DECIMAL(21,9) column holds), ``precision_exceeded`` (a
+   quantity ERPNext's float rounding would change), ``location_mismatch``,
+   ``lot_policy_mismatch``, ``batch_conflict``, ``lot_date_in_future``, ``lot_expired``. They
+   read without locks and are advisory; the checks below decide.
 2. The companion's own lock row, keyed by the order's Production Plan or else by the order, taken
    before any ERP row: two companion postings on one plan never meet in ERPNext's row locks, where
    an earlier lock on the order deadlocked in every validation run.
@@ -66,6 +67,8 @@ from neuradix_manufacturing_erpnext.integration.output_request import (
 )
 
 STOCK_ENTRY = "Stock Entry"
+# Decimal digits a double holds exactly (DBL_DIG).
+FLOAT_DIGITS = 15
 BATCH = "Batch"
 WORK_ORDER = "Work Order"
 MANUFACTURE = "Manufacture"
@@ -251,6 +254,11 @@ def _check_quantities(order, intent):
         reject("precision_exceeded")
     if intent.total_quantity >= QUANTITY_LIMIT:
         reject("over_tolerance")
+    # ERPNext rounds each quantity in floats at its field's precision, scaled by 10^precision.
+    # Below 10^(15 - precision) good, loss, their sum and good = sum - loss all stay exact; at
+    # precision 3 that is the limit above, so it binds only on sites keeping more digits.
+    if intent.total_quantity >= Decimal(10) ** (FLOAT_DIGITS - erp_settings.rounding_precision()):
+        reject("precision_exceeded")
 
 
 def _check_location(order, intent):
@@ -295,6 +303,10 @@ def _check_batch(order, item, intent):
     if batch is not None:
         _check_existing_batch(batch, order, intent)
         return batch
+    if intent.lot.production_date > getdate(nowdate()):
+        # O4 bounds the date by Manufacturing's receipt time, so it is never after the ERP's
+        # today; a later one would lengthen the new batch's shelf life.
+        reject("lot_date_in_future")
     if _expired(_new_batch_expiry(item, intent)):
         reject("lot_expired")
     return None
@@ -357,8 +369,18 @@ def _create_batch(order, item, intent):
             reject("batch_conflict")
         _check_existing_batch(existing, order, intent)
         return existing, False
+    except frappe.UniqueValidationError:
+        # Another batch, named otherwise, already carries the code as its batch_id.
+        reject("batch_conflict")
+    except (frappe.ValidationError, frappe.NameError):
+        # Batch validation refused it: the item's batch or expiry settings changed meanwhile.
+        reject("erp_validation")
     frappe.db.release_savepoint(BATCH_SAVEPOINT)
-    return _batch(intent.lot.code), True
+    created = _batch(intent.lot.code)
+    if created is None or created.name != intent.lot.code or created.batch_id != intent.lot.code:
+        # The site names batches its own way (a Document Naming Rule on Batch, for example).
+        reject("lot_policy_mismatch")
+    return created, True
 
 
 # Entry --------------------------------------------------------------------------------------
@@ -490,6 +512,8 @@ def _typed_refusals():
     )
 
 
+# Frappe's helpers that raise for the function calling frappe.throw or frappe.msgprint.
+FRAPPE_RAISERS = frozenset({"throw", "msgprint", "_raise_exception"})
 # ERPNext checks that refuse with a plain ValidationError, by the module and function raising it.
 PLAIN_REFUSALS = {
     ("erpnext/stock/doctype/stock_entry/stock_entry.py", "validate_qty_against_transferred_qty"): (
@@ -504,34 +528,91 @@ PLAIN_REFUSALS = {
         "finished_goods"
     ),
     ("erpnext/stock/doctype/stock_entry/stock_entry.py", "_validate_work_order"): "order_status",
+    # The ledger entry's own validate_batch skips Stock Entry vouchers.
     ("erpnext/stock/doctype/stock_entry/stock_entry.py", "validate_batch"): "batch_state",
-    ("erpnext/stock/doctype/stock_ledger_entry/stock_ledger_entry.py", "validate_batch"): (
-        "batch_state"
-    ),
 }
 
 
 def raising_check(exc):
-    """The innermost ERPNext check in ``PLAIN_REFUSALS`` on the exception's traceback, or None."""
-    found = None
+    """The ``PLAIN_REFUSALS`` label of the ERPNext function that raised ``exc``, or None.
+
+    That is the innermost frame once Frappe's message helpers (``frappe.throw``, ``msgprint``) are
+    left out: the function that called ``frappe.throw`` or raised itself. A mapped function whose
+    callee raised (``lock_plan_row`` inside ``validate_qty_against_transferred_qty``) gets none.
+    """
+    frames = []
     tb = exc.__traceback__
     while tb is not None:
-        code = tb.tb_frame.f_code
-        path = code.co_filename.replace("\\", "/")
-        for (suffix, function), label in PLAIN_REFUSALS.items():
-            if code.co_name == function and path.endswith(suffix):
-                found = label
+        frames.append(tb.tb_frame.f_code)
         tb = tb.tb_next
-    return found
+    while frames and _frappe_message_helper(frames[-1]):
+        frames.pop()
+    if not frames:
+        return None
+    raiser = frames[-1]
+    path = raiser.co_filename.replace("\\", "/")
+    for (suffix, function), label in PLAIN_REFUSALS.items():
+        if raiser.co_name == function and path.endswith(suffix):
+            return label
+    return None
+
+
+def _frappe_message_helper(code):
+    return code.co_name in FRAPPE_RAISERS and code.co_filename.replace("\\", "/").endswith(
+        "frappe/utils/messages.py"
+    )
 
 
 def _beyond_allowance(order, intent):
-    """Good plus loss above the order's quantity and ERPNext's over-production allowance."""
-    allowance = frappe.db.get_single_value(
-        "Manufacturing Settings", "overproduction_percentage_for_work_order"
+    """Good plus loss above the order's quantity and over-production allowance.
+
+    Computed as ``validate_finished_goods`` computes it, in floats, so that both decide alike at
+    the bound (1.36 of 1 at 36 % is above ERPNext's 1.3599999999999999).
+    """
+    allowance = frappe.utils.flt(
+        frappe.db.get_single_value(
+            "Manufacturing Settings", "overproduction_percentage_for_work_order"
+        )
     )
-    allowed = Decimal(order.qty) * (1 + Decimal(str(frappe.utils.flt(allowance))) / 100)
-    return intent.total_quantity > allowed
+    ordered = frappe.utils.flt(order.qty)
+    return float(intent.total_quantity) > ordered + (allowance / 100) * ordered
+
+
+def _backdated_by_a_concurrent_entry(exc, entry):
+    """ERPNext's back-dating refusal caused by a race, not by a ledger row dated in the future.
+
+    With ``role_allowed_to_create_edit_back_dated_transactions`` set, ERPNext refuses an entry dated
+    before the latest ledger row of one of its items and warehouses. The posting is dated when it
+    is validated; a row another transaction commits before the posting writes its own makes it
+    look back-dated, and a resend posts after it. A row dated after now is no race (period_closed).
+    """
+    from erpnext.stock.doctype.stock_ledger_entry.stock_ledger_entry import (
+        BackDatedStockTransaction,
+    )
+
+    if not isinstance(exc, BackDatedStockTransaction) or entry is None:
+        return False
+    pairs = sorted(
+        {
+            (row.item_code, warehouse)
+            for row in entry.items
+            for warehouse in (row.s_warehouse, row.t_warehouse)
+            if warehouse
+        }
+    )
+    if not pairs:
+        return False
+    matches = " or ".join(["(item_code = %s and warehouse = %s)"] * len(pairs))
+    later = frappe.db.sql(
+        f"""
+        select 1 from `tabStock Ledger Entry`
+        where docstatus = 1 and is_cancelled = 0
+            and timestamp(posting_date, posting_time) > %s and ({matches})
+        limit 1
+        """,
+        (now_datetime(), *(value for pair in pairs for value in pair)),
+    )
+    return not later
 
 
 def refusal_code(exc, order, intent, batch):
@@ -584,6 +665,7 @@ def _post(context, intent):
     if item.has_batch_no and batch is None:
         batch, created = _create_batch(order, item, intent)
 
+    entry = None
     try:
         # make_stock_entry itself refuses too (operations not completed, for example).
         entry = _build_entry(context, order, intent, batch)
@@ -593,6 +675,8 @@ def _post(context, intent):
         # A document the ERP saves changed concurrently: nothing durable, safe to send again.
         raise CommandRetryable() from exc
     except frappe.ValidationError as exc:
+        if _backdated_by_a_concurrent_entry(exc, entry):
+            raise CommandRetryable() from exc
         reject(refusal_code(exc, order, intent, batch))
 
     _recheck_order(order, intent)
