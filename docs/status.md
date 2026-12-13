@@ -1,6 +1,8 @@
 # Current status and compatibility
 
-Updated: **8 December 2026** (ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
+Updated: **13 December 2026** (record PR #10 merged at `3936a8a`, post-merge CI run 48154094638
+passed; `lot_date_in_future` and the Operator fencing residual accepted for development; no code
+change. 8 December 2026: ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
 `0.5.0-draft`, then increment 2, contract `0.6.0-draft`, below; merged that day at Kevin's
 request in PRs #7, #8 and #9, the last at `2432fb7`, with Manufacturing PRs #25–#29; post-merge CI run 48148462167 failed in one test whose case variant of a random lot code equalled the code when its random digits held no letter, about one run in 43, fixed with this record). Merged executable baseline before them `fb226ff` (PR #5, 6 December 2026; post-merge CI run 47705296561 passed): EN-01 scoped identity and read-only Work Order API, and
 EN-02 durable command receipts and outcome discovery (selected 5 December 2026), on
@@ -95,8 +97,8 @@ are fixed, each with a test and a mutation the test catches:
   or more), plain refusals attributed to a mapped caller instead of the raiser, and `mask` kept by
   migrate on the integration roles' rows.
 - A new lot dated after the ERP's date posted, lengthening shelf life (and 9999-12-31 gave a 500);
-  now `lot_date_in_future`, a new draft code proposed for ADR-0010.
-- Accepted residual, documented: an Operator without the Poster role can fence its site's output
+  now `lot_date_in_future`, a draft code accepted for development on 13 December 2026.
+- Accepted residual (confirmed 13 December 2026): an Operator without the Poster role can fence its site's output
   keys. No second review round: the first found no important issue.
 
 An automated review of the PR then found that the read ran its statements at READ COMMITTED: a

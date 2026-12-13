@@ -545,7 +545,7 @@ type carries one of these `rejection_code` values (the schemas bind the set to t
 
 Their meanings and the order of the checks are ADR-0010's; increment 2 implements and tests each
 ([below](#posting-increment-2)). `erp_validation` is the stable code for an ERPNext refusal that
-has no specific code. `lot_date_in_future` (added in increment 2, proposed for ADR-0010) is a
+has no specific code. `lot_date_in_future` (added in increment 2, accepted for development on 13 December 2026) is a
 defensive check of O4's bound: a new lot dated after the ERP's date at posting.
 
 **Retryable answer.** The posting locks ERP rows, so a concurrent posting or an ERP user can make it
