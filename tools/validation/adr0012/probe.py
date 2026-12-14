@@ -3,7 +3,7 @@
 Run from the bench's sites directory as the bench user (run.sh does this):
     ../env/bin/python <path>/probe.py <site> <command>
 Commands: setup; transfer; measured; consumption; returns; returns_closed; close; batches;
-cancel; reads; unanchored; sweep; leftovers.
+cancel; reads; unanchored; sweep; leftovers; valuation.
 Prints one JSON object per line. Synthetic data only; never run it against a real site: it
 creates a company, items and stock, and changes Stock and Manufacturing Settings. It refuses to
 run unless the site's own ``site_config.json`` sets ``adr0012_probe_disposable`` (``bench --site
@@ -1115,6 +1115,193 @@ def leftovers():
     frappe.db.commit()
 
 
+def valuation():
+    """The finished good's value after measured raw-material rows (option A), and where a
+    consumption entry's cost goes. Raw materials at distinct rates in a WIP only one order uses."""
+    from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
+
+    group = "Products" if frappe.db.exists("Item Group", "Products") else "All Item Groups"
+    for code, uom, rate in (("RM-V1", "Kg", 7), ("RM-V2", "Kg", 13), ("FG-VAL", "Nos", 1)):
+        if not frappe.db.exists("Item", code):
+            frappe.get_doc(
+                {
+                    "doctype": "Item",
+                    "item_code": code,
+                    "item_name": code,
+                    "item_group": group,
+                    "is_stock_item": 1,
+                    "include_item_in_manufacturing": 1,
+                    "valuation_rate": rate,
+                    "stock_uom": uom,
+                }
+            ).insert()
+    if not default_bom("FG-VAL"):
+        bom = frappe.get_doc(
+            {
+                "doctype": "BOM",
+                "item": "FG-VAL",
+                "company": COMPANY,
+                "quantity": 1,
+                "is_active": 1,
+                "is_default": 1,
+                "rm_cost_as_per": "Valuation Rate",
+            }
+        )
+        bom.append("items", {"item_code": "RM-V1", "qty": 2, "uom": "Kg", "rate": 7})
+        bom.append("items", {"item_code": "RM-V2", "qty": 1, "uom": "Kg", "rate": 13})
+        bom.insert()
+        bom.submit()
+    mark = "adr0012 probe valuation receipt"
+    if not frappe.db.exists("Stock Entry", {"remarks": mark, "docstatus": 1}):
+        r = frappe.get_doc(
+            {
+                "doctype": "Stock Entry",
+                "stock_entry_type": "Material Receipt",
+                "company": COMPANY,
+                "remarks": mark,
+            }
+        )
+        for code, rate in (("RM-V1", 7), ("RM-V2", 13)):
+            r.append(
+                "items", {"item_code": code, "qty": 1000, "t_warehouse": STORES, "basic_rate": rate}
+            )
+        r.insert()
+        r.submit()
+    out(
+        case="settings",
+        valuation_method=frappe.db.get_single_value("Stock Settings", "valuation_method"),
+        bom_cost_per_unit=frappe.db.get_value("BOM", default_bom("FG-VAL"), "total_cost"),
+        perpetual_inventory=frappe.db.get_value("Company", COMPANY, "enable_perpetual_inventory"),
+    )
+
+    def gl(voucher):
+        sums = {}
+        for g in frappe.get_all(
+            "GL Entry",
+            filters={"voucher_type": "Stock Entry", "voucher_no": voucher, "is_cancelled": 0},
+            fields=["account", "debit", "credit"],
+        ):
+            sums[g.account] = round(sums.get(g.account, 0) + flt(g.debit) - flt(g.credit), 6)
+        return sums
+
+    def valued(se):
+        fg = [r for r in se.items if r.is_finished_item]
+        sle = frappe.get_all(
+            "Stock Ledger Entry",
+            filters={"voucher_no": se.name, "item_code": "FG-VAL", "is_cancelled": 0},
+            fields=["incoming_rate", "stock_value_difference", "actual_qty"],
+        )
+        return {
+            "rm": [
+                {"item": r.item_code, "qty": r.qty, "rate": r.basic_rate, "amount": r.amount}
+                for r in se.items
+                if not r.is_finished_item
+            ],
+            "fg": [{"qty": r.qty, "basic_rate": r.basic_rate, "amount": r.amount} for r in fg],
+            "outgoing": se.total_outgoing_value,
+            "incoming": se.total_incoming_value,
+            "value_difference": se.value_difference,
+            "fg_sle": sle,
+            "gl": gl(se.name),
+        }
+
+    def explicit(wo, purpose, qty, lines, loss=None):
+        """The order's own maker, then its raw-material rows replaced by explicit rows."""
+        se = frappe.get_doc(make_stock_entry(wo, purpose, qty))
+        if loss:
+            se.process_loss_qty = loss
+            se.process_loss_percentage = None
+            se.get_items()
+        wip_wh = frappe.db.get_value("Work Order", wo, "wip_warehouse")
+        for r in [r for r in se.items if not r.is_finished_item]:
+            se.remove(r)
+        for code, q in lines:
+            se.append("items", {"item_code": code, "qty": q, "s_warehouse": wip_wh})
+        se.items.sort(key=lambda r: int(r.is_finished_item or 0))
+        for i, r in enumerate(se.items, 1):
+            r.idx = i
+        se.insert()
+        se.submit()
+        return se
+
+    for basis in BASES:
+        set_mfg(
+            backflush_raw_materials_based_on=basis,
+            validate_components_quantities_per_bom=0,
+            material_consumption=0,
+            get_rm_cost_from_consumption_entry=0,
+        )
+        tag = f"[{basis}]"
+        wo = make_wo("FG-VAL", 15, wip_warehouse=new_wip())
+        free_transfer(wo, [("RM-V1", 30), ("RM-V2", 15)])
+        attempt(
+            f"{tag} manufacture 5, RM-V1 measured 12 (BOM 10), RM-V2 5: rate 29.8 if measured,"
+            " 27 if BOM",
+            lambda: valued(explicit(wo, "Manufacture", 5, [("RM-V1", 12), ("RM-V2", 5)])),
+        )
+        attempt(
+            f"{tag} manufacture 5, RM-V1 measured 7 (BOM 10), RM-V2 5: rate 22.8 if measured",
+            lambda: valued(explicit(wo, "Manufacture", 5, [("RM-V1", 7), ("RM-V2", 5)])),
+        )
+        attempt(
+            f"{tag} manufacture 5 with loss 1, RM-V1 11, RM-V2 5: good 4 at 35.5 if measured,"
+            " 33.75 if BOM",
+            lambda: valued(explicit(wo, "Manufacture", 5, [("RM-V1", 11), ("RM-V2", 5)], loss=1)),
+        )
+        out(
+            case=f"{tag} order and finished goods",
+            order=wo_state(wo),
+            fg_bin=frappe.db.get_value(
+                "Bin",
+                {"item_code": "FG-VAL", "warehouse": FG},
+                ["actual_qty", "valuation_rate", "stock_value"],
+                as_dict=True,
+            ),
+        )
+
+        # A consumption entry after the order completed: where does its cost go?
+        wo2 = make_wo("FG-VAL", 2, wip_warehouse=new_wip())
+        free_transfer(wo2, [("RM-V1", 4), ("RM-V2", 2)])
+        explicit(wo2, "Manufacture", 2, [("RM-V1", 3), ("RM-V2", 2)])
+        fg_before = frappe.db.get_value(
+            "Bin", {"item_code": "FG-VAL", "warehouse": FG}, ["actual_qty", "stock_value"]
+        )
+        attempt(
+            f"{tag} consumption entry for 1 after Completed, RM-V1 measured 1",
+            lambda: {
+                "status_before": frappe.db.get_value("Work Order", wo2, "status"),
+                **valued(explicit(wo2, "Material Consumption for Manufacture", 1, [("RM-V1", 1)])),
+                "expense_accounts": sorted(
+                    {
+                        r.expense_account
+                        for r in frappe.get_all(
+                            "Stock Entry Detail",
+                            filters={
+                                "parent": frappe.db.get_value(
+                                    "Stock Entry",
+                                    {
+                                        "work_order": wo2,
+                                        "purpose": "Material Consumption for Manufacture",
+                                        "docstatus": 1,
+                                    },
+                                    "name",
+                                )
+                            },
+                            fields=["expense_account"],
+                        )
+                    }
+                ),
+                "fg_before": fg_before,
+                "fg_after": frappe.db.get_value(
+                    "Bin", {"item_code": "FG-VAL", "warehouse": FG}, ["actual_qty", "stock_value"]
+                ),
+                "order": wo_state(wo2),
+            },
+        )
+    set_mfg(backflush_raw_materials_based_on="BOM")
+    frappe.db.commit()
+
+
 def make_consumption(wo):
     from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
 
@@ -1140,6 +1327,7 @@ COMMANDS = {
     "reads": reads,
     "sweep": sweep,
     "leftovers": leftovers,
+    "valuation": valuation,
 }
 
 if __name__ == "__main__":
