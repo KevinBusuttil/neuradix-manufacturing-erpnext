@@ -1,6 +1,6 @@
 # Current status and compatibility
 
-Updated: **14 December 2026** (record PR #11 merged at `2569b87`, post-merge CI run 49232465240
+Updated: **14 December 2026** (ADR-0012 checks on a disposable site, below; no app change. Record PR #11 merged at `2569b87`, post-merge CI run 49232465240
 passed: package and frappe-site; no code change. 13 December 2026: record PR #10 merged at `3936a8a`, post-merge CI run 48154094638
 passed; `lot_date_in_future` and the Operator fencing residual accepted for development; no code
 change. 8 December 2026: ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
@@ -38,6 +38,20 @@ or certified by this decision.
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
+
+## ADR-0012 checks: measured material inputs (14 December 2026)
+
+Manufacturing's ADR-0012 (proposed) relies on how v16.61.0 treats transfers to work in progress,
+measured consumption, returns and raw-material batches. Checked on a disposable site:
+[validation record](validation/adr-0012-erpnext-2026-12-14.md); probe in
+`tools/validation/adr0012`. Direct document operations only: no companion operation, contract or
+right was added or checked, and `post_stock`/`post_production` stay false. After review the probe's
+guard reads only the site's own configuration (a bench-wide flag is refused; the ADR-0010 probe's
+guard has the same change, checked the same way), its cases were
+corrected and extended (stopped and closed orders, cancellation in an order's own WIP, the two
+transfer caps, unmeasured surplus), and every command was rerun once on a new site; the record
+reports that run. A second review corrected one count and added `leftovers` (an order's return
+after a plain transfer back, in its own WIP, and a lot that expired in WIP), run once on that site.
 
 ## ADR-0010 checks and a rejected effect's side effects (8 December 2026)
 

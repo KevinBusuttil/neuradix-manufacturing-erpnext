@@ -6,9 +6,10 @@ Commands: setup; dates [auto]; backflush; perms; rollback <en02_merged|companion
 conc-setup, worker and state (used by conc.sh and scen.sh); isocheck.
 Prints one JSON object per line. Synthetic data only; never run it against a real site: it
 creates a company, items, a webhook and a role, and changes Stock and Manufacturing Settings. It
-refuses to run unless the site's configuration sets ``adr0010_probe_disposable`` (``bench --site
-<site> set-config -p adr0010_probe_disposable 1``), and every command but ``setup`` refuses unless
-the probe's own company exists.
+refuses to run unless the site's own ``site_config.json`` sets ``adr0010_probe_disposable``
+(``bench --site <site> set-config -p adr0010_probe_disposable 1``), and refuses if the bench-wide
+``common_site_config.json`` sets it. Every command but ``setup`` refuses unless the probe's own
+company exists.
 `setup` needs PROBE_COUNTRY, PROBE_TIME_ZONE and PROBE_CURRENCY (any values ERPNext's setup
 wizard accepts, such as a country name, an IANA time zone and a currency code).
 """
@@ -39,11 +40,16 @@ def connect():
     frappe.set_user("Administrator")
 
 
+FLAG = "adr0010_probe_disposable"
+
+
 def require_disposable_site():
-    if not frappe.conf.get("adr0010_probe_disposable"):
-        raise SystemExit(
-            "refused: this site is not marked disposable (adr0010_probe_disposable is not set)"
-        )
+    # frappe.conf merges the bench-wide config into the site's, so read the site's own file.
+    common = os.path.join(frappe.local.sites_path, "common_site_config.json")
+    if os.path.exists(common) and frappe.get_file_json(common).get(FLAG):
+        raise SystemExit(f"refused: {FLAG} is set bench-wide; set it on the disposable site only")
+    if not frappe.get_file_json(frappe.get_site_path("site_config.json")).get(FLAG):
+        raise SystemExit(f"refused: this site is not marked disposable ({FLAG} is not set)")
     if CMD != "setup" and not frappe.db.exists("Company", COMPANY):
         raise SystemExit(f"refused: {COMPANY} does not exist; run setup on a disposable site first")
 
