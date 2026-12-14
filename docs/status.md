@@ -45,7 +45,12 @@ Manufacturing's ADR-0012 (proposed) relies on how v16.61.0 treats transfers to w
 measured consumption, returns and raw-material batches. Checked on a disposable site:
 [validation record](validation/adr-0012-erpnext-2026-12-14.md); probe in
 `tools/validation/adr0012`. Direct document operations only: no companion operation, contract or
-right was added or checked, and `post_stock`/`post_production` stay false.
+right was added or checked, and `post_stock`/`post_production` stay false. After review the probe's
+guard reads only the site's own configuration (a bench-wide flag is refused; the ADR-0010 probe's
+guard has the same change, checked the same way), its cases were
+corrected and extended (stopped and closed orders, cancellation in an order's own WIP, the two
+transfer caps, unmeasured surplus), and every command was rerun once on a new site; the record
+reports that run.
 
 ## ADR-0010 checks and a rejected effect's side effects (8 December 2026)
 

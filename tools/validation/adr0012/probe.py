@@ -3,12 +3,13 @@
 Run from the bench's sites directory as the bench user (run.sh does this):
     ../env/bin/python <path>/probe.py <site> <command>
 Commands: setup; transfer; measured; consumption; returns; returns_closed; close; batches;
-cancel; reads; unanchored.
+cancel; reads; unanchored; sweep.
 Prints one JSON object per line. Synthetic data only; never run it against a real site: it
 creates a company, items and stock, and changes Stock and Manufacturing Settings. It refuses to
-run unless the site's configuration sets ``adr0012_probe_disposable`` (``bench --site <site>
-set-config -p adr0012_probe_disposable 1``), and every command but ``setup`` refuses unless the
-probe's own company exists.
+run unless the site's own ``site_config.json`` sets ``adr0012_probe_disposable`` (``bench --site
+<site> set-config -p adr0012_probe_disposable 1``), and refuses if the bench-wide
+``common_site_config.json`` sets it, which would mark every site on the bench. Every command but
+``setup`` refuses unless the probe's own company exists.
 `setup` needs PROBE_COUNTRY, PROBE_TIME_ZONE and PROBE_CURRENCY (any values ERPNext's setup
 wizard accepts, such as a country name, an IANA time zone and a currency code).
 """
@@ -37,11 +38,16 @@ def connect():
     frappe.set_user("Administrator")
 
 
+FLAG = "adr0012_probe_disposable"
+
+
 def require_disposable_site():
-    if not frappe.conf.get("adr0012_probe_disposable"):
-        raise SystemExit(
-            "refused: this site is not marked disposable (adr0012_probe_disposable is not set)"
-        )
+    # frappe.conf merges the bench-wide config into the site's, so read the site's own file.
+    common = os.path.join(frappe.local.sites_path, "common_site_config.json")
+    if os.path.exists(common) and frappe.get_file_json(common).get(FLAG):
+        raise SystemExit(f"refused: {FLAG} is set bench-wide; set it on the disposable site only")
+    if not frappe.get_file_json(frappe.get_site_path("site_config.json")).get(FLAG):
+        raise SystemExit(f"refused: this site is not marked disposable ({FLAG} is not set)")
     if CMD != "setup" and not frappe.db.exists("Company", COMPANY):
         raise SystemExit(f"refused: {COMPANY} does not exist; run setup on a disposable site first")
 
@@ -61,7 +67,24 @@ def default_bom(item):
     return frappe.db.get_value("BOM", {"item": item, "is_default": 1, "docstatus": 1}, "name")
 
 
-def make_wo(item, qty, skip_transfer=0):
+def new_wip():
+    """A work-in-progress warehouse that only the next order uses."""
+    n = frappe.db.count("Warehouse", {"warehouse_name": ["like", "WIP probe %"]}) + 1
+    return (
+        frappe.get_doc(
+            {
+                "doctype": "Warehouse",
+                "warehouse_name": f"WIP probe {n}",
+                "company": COMPANY,
+                "parent_warehouse": frappe.db.get_value("Warehouse", WIP, "parent_warehouse"),
+            }
+        )
+        .insert()
+        .name
+    )
+
+
+def make_wo(item, qty, skip_transfer=0, wip_warehouse=WIP):
     wo = frappe.get_doc(
         {
             "doctype": "Work Order",
@@ -70,7 +93,7 @@ def make_wo(item, qty, skip_transfer=0):
             "qty": qty,
             "company": COMPANY,
             "source_warehouse": STORES,
-            "wip_warehouse": WIP,
+            "wip_warehouse": wip_warehouse,
             "fg_warehouse": FG,
             "skip_transfer": skip_transfer,
             "use_multi_level_bom": 0,
@@ -91,6 +114,72 @@ def entry(wo, purpose, qty, edit=None, add=None):
             row.qty = edit[row.item_code]
     for code, qty_, frm, to in add or []:
         se.append("items", {"item_code": code, "qty": qty_, "s_warehouse": frm, "t_warehouse": to})
+    se.insert()
+    se.submit()
+    return se
+
+
+def forced_transfer(wo, qty):
+    """A transfer for `qty` with the BOM's rows, written out when the maker proposes none."""
+    from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
+
+    se = frappe.get_doc(make_stock_entry(wo, "Material Transfer for Manufacture", qty))
+    if not se.items:
+        to = frappe.db.get_value("Work Order", wo, "wip_warehouse")
+        for code, per_unit in (("RM-1", 2), ("RM-2", 1)):
+            se.append(
+                "items",
+                {
+                    "item_code": code,
+                    "qty": per_unit * qty,
+                    "s_warehouse": STORES,
+                    "t_warehouse": to,
+                },
+            )
+    se.insert()
+    se.submit()
+    return se
+
+
+def free_transfer(wo, lines, source=STORES, target=None):
+    """A transfer naming the order, with explicit rows and no For Quantity."""
+    target = target or frappe.db.get_value("Work Order", wo, "wip_warehouse")
+    se = frappe.get_doc(
+        {
+            "doctype": "Stock Entry",
+            "company": COMPANY,
+            "work_order": wo,
+            "stock_entry_type": "Material Transfer for Manufacture",
+            "fg_completed_qty": 0,
+            "items": [
+                {"item_code": c, "qty": q, "s_warehouse": source, "t_warehouse": target}
+                for c, q in lines
+            ],
+        }
+    )
+    se.insert()
+    se.submit()
+    return se
+
+
+def plain_back(wo, qty):
+    """A plain Material Transfer from the order's WIP back to stores that names the order."""
+    se = frappe.get_doc(
+        {
+            "doctype": "Stock Entry",
+            "company": COMPANY,
+            "work_order": wo,
+            "stock_entry_type": "Material Transfer",
+            "items": [
+                {
+                    "item_code": "RM-1",
+                    "qty": qty,
+                    "s_warehouse": frappe.db.get_value("Work Order", wo, "wip_warehouse"),
+                    "t_warehouse": STORES,
+                }
+            ],
+        }
+    )
     se.insert()
     se.submit()
     return se
@@ -128,8 +217,10 @@ def wo_state(wo):
     }
 
 
-def wip(item):
-    return flt(frappe.db.get_value("Bin", {"item_code": item, "warehouse": WIP}, "actual_qty"))
+def wip(item, warehouse=WIP):
+    return flt(
+        frappe.db.get_value("Bin", {"item_code": item, "warehouse": warehouse}, "actual_qty")
+    )
 
 
 def attempt(label, fn):
@@ -264,9 +355,15 @@ def setup():
             bom.append("items", {"item_code": "RM-2", "qty": 1, "uom": "Kg", "rate": 10})
             bom.insert()
             bom.submit()
-    if not frappe.db.exists("Stock Entry", {"purpose": "Material Receipt", "docstatus": 1}):
+    mark = "adr0012 probe setup receipt"
+    if not frappe.db.exists("Stock Entry", {"remarks": mark, "docstatus": 1}):
         se = frappe.get_doc(
-            {"doctype": "Stock Entry", "stock_entry_type": "Material Receipt", "company": COMPANY}
+            {
+                "doctype": "Stock Entry",
+                "stock_entry_type": "Material Receipt",
+                "company": COMPANY,
+                "remarks": mark,
+            }
         )
         for code in ("RM-1", "RM-2", "RM-X"):
             se.append(
@@ -274,9 +371,10 @@ def setup():
             )
         se.insert()
         se.submit()
-        from frappe.utils import add_days, nowdate
+    from frappe.utils import add_days, nowdate
 
-        for code, days in (("RMB-OLD", 5), ("RMB-NEW", 25)):
+    for code, days in (("RMB-OLD", 5), ("RMB-NEW", 25)):
+        if not frappe.db.exists("Batch", code):
             frappe.get_doc(
                 {
                     "doctype": "Batch",
@@ -377,22 +475,18 @@ def transfer():
                 "order": wo_state(skip),
             },
         )
-        set_mfg(transfer_extra_materials_percentage=10)
-        wo2 = make_wo("FG-PLAIN", 10)
-        attempt(
-            f"[{basis}] allowance 10%: transfer for 11 of 10",
-            lambda: {
-                "rows": rows(entry(wo2, "Material Transfer for Manufacture", 11)),
-                "order": wo_state(wo2),
-            },
-        )
-        attempt(
-            f"[{basis}] allowance 10%: then 1 more (12 of 10)",
-            lambda: {
-                "rows": rows(entry(wo2, "Material Transfer for Manufacture", 1)),
-                "order": wo_state(wo2),
-            },
-        )
+        # Over-production allowance 10 % throughout; extra transfer 0 %, then 20 %.
+        for extra, first in ((0, 11), (20, 12)):
+            set_mfg(transfer_extra_materials_percentage=extra)
+            wo2 = make_wo("FG-PLAIN", 10)
+            attempt(
+                f"[{basis}] extra transfer {extra}%: transfer for {first} of 10",
+                lambda: {"rows": rows(forced_transfer(wo2, first)), "order": wo_state(wo2)},
+            )
+            attempt(
+                f"[{basis}] extra transfer {extra}%: then 1 more ({first + 1} of 10)",
+                lambda: {"rows": rows(forced_transfer(wo2, 1)), "order": wo_state(wo2)},
+            )
         set_mfg(transfer_extra_materials_percentage=0)
     frappe.db.commit()
 
@@ -512,21 +606,60 @@ def returns():
 
 
 def close():
-    """Closing or stopping an order with material left in WIP, and transfers afterwards."""
-    from erpnext.manufacturing.doctype.work_order.work_order import close_work_order, stop_unstop
+    """Stopping or closing an order part-way, with material in WIP: what still posts."""
+    from erpnext.manufacturing.doctype.work_order.work_order import (
+        close_work_order,
+        make_stock_return_entry,
+        stop_unstop,
+    )
 
+    set_mfg(backflush_raw_materials_based_on="BOM", material_consumption=0)
     wo = make_wo("FG-PLAIN", 10)
-    entry(wo, "Material Transfer for Manufacture", 10)
+    entry(wo, "Material Transfer for Manufacture", 6)
     entry(wo, "Manufacture", 4)
+    attempt(
+        "in process: plain transfer of RM-1 1 back to stores naming the order",
+        lambda: {"work_order_kept": plain_back(wo, 1).work_order, "order": wo_state(wo)},
+    )
+
+    def ret():
+        se = make_stock_return_entry(wo)
+        if not se:
+            return {"return": None}
+        se.insert()
+        se.submit()
+        return {"rows": rows(se), "order": wo_state(wo)}
+
+    def forward_entries(state):
+        attempt(
+            f"{state}: transfer for 1 (the maker's rows)",
+            lambda: {"rows": rows(forced_transfer(wo, 1))},
+        )
+        attempt(
+            f"{state}: transfer with explicit rows, no For Quantity",
+            lambda: {"rows": rows(free_transfer(wo, [("RM-1", 1)]))},
+        )
+        attempt(f"{state}: manufacture 1", lambda: {"rows": rows(entry(wo, "Manufacture", 1))})
+        attempt(
+            f"{state}: consumption entry",
+            lambda: {
+                "rows": rows(
+                    frappe.get_doc(make_consumption(wo)).insert().submit()
+                    or frappe.get_last_doc("Stock Entry")
+                )
+            },
+        )
+        attempt(
+            f"{state}: plain transfer of RM-1 1 back to stores naming the order",
+            lambda: {"work_order_kept": plain_back(wo, 1).work_order},
+        )
+
     attempt(
         "stop with material in WIP",
         lambda: {"status": stop_unstop(wo, "Stopped"), "order": wo_state(wo)},
     )
-    attempt(
-        "transfer to a stopped order",
-        lambda: {"rows": rows(entry(wo, "Material Transfer for Manufacture", 1))},
-    )
-    attempt("manufacture on a stopped order", lambda: {"rows": rows(entry(wo, "Manufacture", 1))})
+    forward_entries("stopped")
+    attempt("stopped: the order's return", ret)
     attempt("unstop", lambda: {"status": stop_unstop(wo, "Resumed"), "order": wo_state(wo)})
     attempt(
         "close with material in WIP",
@@ -536,10 +669,8 @@ def close():
             "wip": {"RM-1": wip("RM-1"), "RM-2": wip("RM-2")},
         },
     )
-    attempt(
-        "transfer to a closed order",
-        lambda: {"rows": rows(entry(wo, "Material Transfer for Manufacture", 1))},
-    )
+    forward_entries("closed")
+    attempt("closed: the order's return", ret)
     frappe.db.commit()
 
 
@@ -632,34 +763,45 @@ def batches():
 def cancel():
     """Cancelling a transfer after its material was consumed, and in the right order."""
     set_mfg(backflush_raw_materials_based_on="Material Transferred for Manufacture")
+
+    def cancel_case(label, se, wo):
+        attempt(
+            label,
+            lambda: (frappe.get_doc("Stock Entry", se.name).cancel(), {"order": wo_state(wo)})[1],
+        )
+
+    # 1. The shared WIP, which holds other orders' material.
     wo = make_wo("FG-PLAIN", 10)
     t = entry(wo, "Material Transfer for Manufacture", 10)
+    entry(wo, "Manufacture", 10)
+    out(case="shared WIP before the cancel", wip={"RM-1": wip("RM-1"), "RM-2": wip("RM-2")})
+    cancel_case("shared WIP: cancel the transfer while its material is consumed", t, wo)
+
+    # 2. A WIP that only this order uses.
+    own = new_wip()
+    wo = make_wo("FG-PLAIN", 10, wip_warehouse=own)
+    t = entry(wo, "Material Transfer for Manufacture", 10)
     m = entry(wo, "Manufacture", 10)
-    attempt(
-        "cancel the transfer while its material is consumed",
-        lambda: (frappe.get_doc("Stock Entry", t.name).cancel(), {"order": wo_state(wo)})[1],
-    )
-    attempt(
-        "cancel the manufacture entry",
-        lambda: (frappe.get_doc("Stock Entry", m.name).cancel(), {"order": wo_state(wo)})[1],
-    )
-    attempt(
-        "then cancel the transfer",
-        lambda: (frappe.get_doc("Stock Entry", t.name).cancel(), {"order": wo_state(wo)})[1],
-    )
+    out(case="own WIP before the cancel", wip={"RM-1": wip("RM-1", own), "RM-2": wip("RM-2", own)})
+    cancel_case("own WIP: cancel the transfer while its material is consumed", t, wo)
+    cancel_case("own WIP: cancel the manufacture entry first", m, wo)
+    cancel_case("own WIP: then cancel the transfer", t, wo)
     set_mfg(backflush_raw_materials_based_on="BOM")
     frappe.db.commit()
 
 
 def reads():
     """An order's stock entries by purpose, as a per-order read would list them."""
-    wo = frappe.get_all(
-        "Work Order",
-        {"docstatus": 1, "production_item": "FG-PLAIN"},
-        pluck="name",
-        order_by="creation desc",
-        limit=1,
-    )[0]
+    from erpnext.manufacturing.doctype.work_order.work_order import make_stock_return_entry
+
+    set_mfg(backflush_raw_materials_based_on="Material Transferred for Manufacture")
+    wo = make_wo("FG-PLAIN", 10)
+    entry(wo, "Material Transfer for Manufacture", 10, edit={"RM-1": 21})
+    entry(wo, "Manufacture", 10, edit={"RM-1": 20})
+    ret = make_stock_return_entry(wo)
+    ret.insert()
+    ret.submit()
+    set_mfg(backflush_raw_materials_based_on="BOM")
     entries = frappe.get_all(
         "Stock Entry",
         filters={"work_order": wo},
@@ -687,6 +829,7 @@ def reads():
             in ("work_order", "job_card", "is_return", "process_loss_qty", "fg_completed_qty")
         ),
     )
+    frappe.db.commit()
 
 
 def returns_closed():
@@ -696,8 +839,8 @@ def returns_closed():
         make_stock_return_entry,
     )
 
-    set_mfg(backflush_raw_materials_based_on="Material Transferred for Manufacture")
-    for how in ("closed", "completed"):
+    for basis, how in ((b, h) for b in BASES for h in ("closed", "completed")):
+        set_mfg(backflush_raw_materials_based_on=basis)
         wo = make_wo("FG-PLAIN", 10)
         entry(wo, "Material Transfer for Manufacture", 10, edit={"RM-1": 24})
         if how == "closed":
@@ -706,7 +849,7 @@ def returns_closed():
         else:
             entry(wo, "Manufacture", 10, edit={"RM-1": 19})
 
-        out(case=f"before the return ({how})", order=wo_state(wo))
+        out(case=f"[{basis}] before the return ({how})", order=wo_state(wo))
 
         def ret():
             se = make_stock_return_entry(wo)
@@ -723,8 +866,8 @@ def returns_closed():
                 "order": wo_state(wo),
             }
 
-        attempt(f"return after the order is {how} (RM-1 24 transferred)", ret)
-        attempt(f"a second return after the order is {how}", ret)
+        attempt(f"[{basis}] return after the order is {how} (RM-1 24 transferred)", ret)
+        attempt(f"[{basis}] a second return after the order is {how}", ret)
     set_mfg(backflush_raw_materials_based_on="BOM")
     frappe.db.commit()
 
@@ -830,6 +973,42 @@ def unanchored():
     frappe.db.commit()
 
 
+def sweep():
+    """Surplus of a component nobody measures: what the final output consumes, what is left."""
+    set_mfg(transfer_extra_materials_percentage=20, material_consumption=0)
+    for basis in BASES:
+        set_mfg(backflush_raw_materials_based_on=basis)
+        own = new_wip()
+        wo = make_wo("FG-PLAIN", 10, wip_warehouse=own)
+        attempt(
+            f"[{basis}] transfer RM-1 20 and RM-2 12 (BOM 10; extra transfer 20 %)",
+            lambda: {"rows": rows(free_transfer(wo, [("RM-1", 20), ("RM-2", 12)]))},
+        )
+        attempt(
+            f"[{basis}] manufacture 6, as proposed",
+            lambda: {"rows": rows(entry(wo, "Manufacture", 6)), "order": wo_state(wo)},
+        )
+
+        def consumption_without_quantity():
+            se = frappe.get_doc(make_consumption(wo))
+            se.fg_completed_qty = 0
+            se.insert()
+            se.submit()
+            return {"rows": rows(se)}
+
+        attempt(f"[{basis}] consumption entry with For Quantity 0", consumption_without_quantity)
+        attempt(
+            f"[{basis}] manufacture the last 4, as proposed",
+            lambda: {
+                "rows": rows(entry(wo, "Manufacture", 4)),
+                "order": wo_state(wo),
+                "left_in_wip": {"RM-1": wip("RM-1", own), "RM-2": wip("RM-2", own)},
+            },
+        )
+    set_mfg(backflush_raw_materials_based_on="BOM", transfer_extra_materials_percentage=0)
+    frappe.db.commit()
+
+
 def make_consumption(wo):
     from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
 
@@ -853,6 +1032,7 @@ COMMANDS = {
     "batches": batches,
     "cancel": cancel,
     "reads": reads,
+    "sweep": sweep,
 }
 
 if __name__ == "__main__":
