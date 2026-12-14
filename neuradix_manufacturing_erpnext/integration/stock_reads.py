@@ -155,9 +155,16 @@ def _entry_rows(order, position, after, limit):
             on detail.parent = entry.name and detail.parenttype = 'Stock Entry'
             and detail.parentfield = 'items'
         left join `tabSerial and Batch Bundle` bundle
-            on bundle.name = detail.serial_and_batch_bundle
-            and bundle.voucher_type = 'Stock Entry' and bundle.voucher_no = entry.name
+            on bundle.voucher_type = 'Stock Entry' and bundle.voucher_no = entry.name
             and bundle.voucher_detail_no = detail.name
+            and (
+                (entry.docstatus = 1 and bundle.name = detail.serial_and_batch_bundle)
+                or (
+                    entry.docstatus = 2 and bundle.docstatus in (1, 2)
+                    and bundle.type_of_transaction
+                        = if(ifnull(detail.s_warehouse, '') != '', 'Outward', 'Inward')
+                )
+            )
         left join `tabSerial and Batch Entry` lot
             on lot.parent = bundle.name and lot.parenttype = 'Serial and Batch Bundle'
             and ifnull(lot.batch_no, '') != ''
@@ -233,9 +240,16 @@ def _location(site, warehouse):
 def _lots(row, parts):
     """The row's lots: its own bundle's batches, else its batch field; null when it has none.
 
-    The bundle a row references is one leg (outward for a transfer), so quantities are
-    magnitudes in the stock unit; one batch on several bundle rows is summed.
+    A submitted row's bundle is the one it links: one leg, outward when the row has a source
+    warehouse (a transfer's inward copy carries the same voucher row but is not linked). ERPNext
+    unlinks the bundle and clears the batch field when it cancels the entry, keeping the bundle
+    as cancelled, so a cancelled row's bundle is found by its voucher row and the same leg. More
+    than one such bundle is refused rather than guessed. Quantities are magnitudes in the stock
+    unit; one batch on several bundle rows is summed.
     """
+    bundles = {part.bundle_name for part in parts if part.bundle_name}
+    if len(bundles) > 1:
+        raise ser.ContractValueError(f"row {row.idx} has more than one batch bundle for its leg")
     if row.bundle_name:
         totals = {}
         for part in parts:

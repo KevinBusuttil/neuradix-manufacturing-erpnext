@@ -305,7 +305,7 @@ The POST methods take a JSON body (`Content-Type: application/json`), for exampl
 | Member | Rule |
 |---|---|
 | `schema` | `neuradix.erpnext.command_request.v1` |
-| `contract_version` | `0.6.0-draft` |
+| `contract_version` | `0.7.0-draft` |
 | `key` | Command key (above) |
 | `generation` | Integer 1 to 2^53−1: Manufacturing's delivery lease generation, the fencing token |
 | `site` | Manufacturing site ID |
@@ -832,11 +832,15 @@ cursor bound to the method, site and order (another order's cursor answers 417).
 - **Withheld locations.** `source` and `target` are null when the row has none, else
   `{warehouse, in_site}`: the warehouse is named only when it lies in the site's subtree;
   otherwise `warehouse` is null and `in_site` false. Raw rows can name shared stores.
-- **Lots.** A row's lots come from the Serial and Batch Bundle the row references, only when that
-  bundle names this entry and this row; a batch on several bundle rows is summed. The bundle is one
-  leg (the outward one for a transfer), so quantities are magnitudes in the stock unit. A row
-  without a bundle uses its `batch_no` with the row's quantity. Otherwise `lots` is null (untracked
-  items, and serial-only bundles, which this version does not report).
+- **Lots.** A submitted row's lots come from the Serial and Batch Bundle the row references, only
+  when that bundle names this entry and this row; a batch on several bundle rows is summed. The
+  bundle is one leg (the outward one for a transfer), so quantities are magnitudes in the stock
+  unit. ERPNext unlinks the bundle and clears `batch_no` when it cancels an entry, keeping the
+  bundle as cancelled, so a cancelled row's lots come from the bundle that names this entry and this
+  row on the same leg (outward when the row has a source, else inward): a cancelled entry reports
+  the lots its rows moved. More than one such bundle is a contract data error, never a guess. A
+  submitted row without a bundle uses its `batch_no` with the row's quantity. Otherwise `lots` is
+  null (untracked items, and serial-only bundles, which this version does not report).
 - **Receipts.** The remarks prefix of each command type (below) followed by a key and `;` only
   proposes a key. The receipt decides: it must be committed, of this site, of the command type that
   prefix belongs to, and its `native_refs` must name this Stock Entry. A forged or reused remarks
@@ -943,10 +947,14 @@ backflush bases. Version 2 adds the rejection codes `component_not_measured`,
 `lot_short_in_wip`, `required_items_changed` and `unmeasured_batch_component`; the result is
 version 1's. Version 1 stays valid and unchanged.
 
-Size: with names of about 40 characters, 50 measured items and 50 consumption rows fit the 16 KiB
-canonical payload; at the 140-character name limit they do not, and the request is refused as
-oversized (tested on the canonical text). Every material result fits the 4 KiB result bound even
-with 140-character names.
+Size: the 16 KiB bound counts the canonical payload's UTF-8 bytes, so it depends on the names'
+length in bytes, not only the row count. 50 measured items and 50 consumption rows with lot codes
+of the same length fit with ASCII names of about 40 characters (9,422 bytes); they do not fit with
+ASCII names of 140 characters (24,422 bytes), nor with 40-character names in a 3-byte script such
+as CJK (20,822 bytes), and such a request is refused as oversized before any receipt exists
+(tested on the canonical text). 50 rows is therefore a row bound, not a promise that 50 rows
+always fit: Manufacturing must also bound the payload's bytes before it sends. Every material
+result fits the 4 KiB result bound even with 140-character names.
 
 ### Operation rules (for increment 2)
 

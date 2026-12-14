@@ -50,13 +50,13 @@ def errors(schema_validator, document):
     return [e.message for e in schema_validator.iter_errors(document)]
 
 
-def rows(count, name_length=40, lot=True):
+def rows(count, name_length=40, lot=True, fill=("I", "L")):
     return [
         {
-            "item_code": f"{index:02d}".ljust(name_length, "I"),
+            "item_code": f"{index:02d}".ljust(name_length, fill[0]),
             "quantity": "12.345",
             "uom": "Kg",
-            "lot": f"{index:02d}".ljust(name_length, "L") if lot else None,
+            "lot": f"{index:02d}".ljust(name_length, fill[1]) if lot else None,
         }
         for index in range(count)
     ]
@@ -264,7 +264,11 @@ class MaterialRequestTests(unittest.TestCase):
         self.assertTrue(errors(self.validator, missing))
 
     def test_fifty_rows_of_ordinary_names_fit_the_payload_bound(self):
-        """ADR-0012 M3: 50 rows fit 16 KiB with names of about 40 characters, not at the limit."""
+        """ADR-0012 M3: the bound counts UTF-8 bytes, so 50 rows fit only with short names.
+
+        They fit with 40 ASCII characters; not at the 140-character limit, nor with 40 characters
+        of a 3-byte script.
+        """
         ordinary = output_payload_v2(
             measured_items=[row["item_code"] for row in rows(50)], consumption=rows(50)
         )
@@ -276,6 +280,11 @@ class MaterialRequestTests(unittest.TestCase):
             measured_items=[row["item_code"] for row in rows(50, 140)], consumption=rows(50, 140)
         )
         self.assertGreater(len(canonical.canonical_json(longest).encode()), c.MAX_PAYLOAD_BYTES)
+        wide = rows(50, fill=("\u54c1", "\u6279"))
+        three_byte = output_payload_v2(
+            measured_items=[row["item_code"] for row in wide], consumption=wide
+        )
+        self.assertGreater(len(canonical.canonical_json(three_byte).encode()), c.MAX_PAYLOAD_BYTES)
 
     def test_results_fit_the_result_bound_with_the_longest_names(self):
         name = "N" * 140

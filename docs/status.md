@@ -44,7 +44,9 @@ or certified by this decision.
 ## ADR-0012 increment 1: material contract 0.7.0-draft (14 December 2026; draft PR)
 
 - `GET stock_entries` (an order's submitted and cancelled Stock Entries: neutral kind, amendments,
-  rows with out-of-site warehouses withheld, lots from the row's own bundle, the receipt only when a
+  rows with out-of-site warehouses withheld, lots from the row's own bundle (a cancelled row's from
+  the bundle ERPNext keeps as cancelled, on the row's own leg; two such bundles are refused), the
+  receipt only when a
   committed receipt of the site names the entry) and `GET wip_stock` (one WIP warehouse's stock by
   item and lot), Operator only, keyset-paged, one statement per page; no price, valuation or
   remarks.
@@ -58,6 +60,12 @@ or certified by this decision.
   order's return; access and 404 cases; forged and mismatched receipts; withheld locations and
   cross-order amendments; the ri1 version) and the full suite, 168 tests, passed with capture; all
   examples recaptured. Fast tests: 81 passed.
+- After review: a cancelled entry reported `lots: null` on batch rows, because ERPNext unlinks a
+  row's bundle and clears its batch on cancel; fixed as above, with a site test that cancels a batch
+  transfer and a return and plants a second bundle (three mutations caught). The size text now
+  counts UTF-8 bytes: 50 rows fit only with short names (refused at 140 ASCII characters and with 40
+  characters of a 3-byte script), so Manufacturing must also bound the payload's bytes. The command
+  request table names `0.7.0-draft`.
 
 ## ADR-0012 checks: measured material inputs (14 December 2026)
 

@@ -376,6 +376,53 @@ class TestStockReads(RealSiteTestCase):
         ]
         self.assertNotIn(code, lots)
 
+    def test_a_cancelled_entry_reports_the_lots_its_rows_moved(self):
+        """ERPNext unlinks a row's bundle on cancel; the read still names the row's own leg."""
+        order = self.material_order()
+        code = lot_code()
+        fx.receive_lot(fx.ALPHA, fx.RM_LOT_ITEM, "5", code)
+        transfer = fx.stock_entry(
+            fx.ALPHA,
+            "Material Transfer for Manufacture",
+            [(fx.RM_LOT_ITEM, "5", STORES, WIP_A1, code)],
+            work_order=order.name,
+        )
+        back = fx.stock_entry(
+            fx.ALPHA, "Material Transfer", [(fx.RM_LOT_ITEM, "2", WIP_A1, STORES, code)], order.name
+        )
+        submitted = by_name(self.read_in_process(order.name))
+        back.cancel()
+        transfer.cancel()
+        for entry in (transfer, back):
+            row = frappe.get_doc("Stock Entry", entry.name).items[0]
+            self.assertFalse(row.serial_and_batch_bundle or row.batch_no)
+
+        cancelled = by_name(self.read_in_process(order.name))
+        for entry, quantity in ((transfer, "5"), (back, "2")):
+            with self.subTest(entry=entry.name):
+                lots = [{"code": code, "quantity": quantity}]
+                self.assertEqual(submitted[entry.name]["state"], "submitted")
+                self.assertEqual(submitted[entry.name]["rows"][0]["lots"], lots)
+                self.assertEqual(cancelled[entry.name]["state"], "cancelled")
+                self.assertEqual(cancelled[entry.name]["rows"][0]["lots"], lots)
+
+        # A second bundle on the row's leg is refused, never summed or chosen.
+        bundle = frappe.get_doc(
+            "Serial and Batch Bundle",
+            frappe.db.get_value(
+                "Serial and Batch Bundle",
+                {"voucher_no": transfer.name, "type_of_transaction": "Outward"},
+                "name",
+            ),
+        )
+        copy = frappe.copy_doc(bundle)
+        copy.voucher_no = transfer.name
+        copy.voucher_detail_no = bundle.voucher_detail_no
+        copy.docstatus = 2
+        copy.db_insert()
+        with self.assertRaises(reads.ContractDataError):
+            self.read_in_process(order.name)
+
     # Access -----------------------------------------------------------------------------------
 
     def test_the_reads_answer_only_operators_of_the_site_and_its_orders(self):

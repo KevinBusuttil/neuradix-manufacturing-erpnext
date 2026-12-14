@@ -146,7 +146,8 @@ MATERIAL_REJECTION_CODES = {
 }
 RETURN_MODES = ("expired_to_quarantine", "order_return")
 # Rows of one material command, and measured components and consumption rows of one output
-# intent (ADR-0012 M3). With names of about 40 characters 50 rows fit the 16 KiB payload.
+# intent (ADR-0012 M3). The 16 KiB payload bound counts UTF-8 bytes: 50 rows fit with ASCII names of
+# about 40 characters, not at the 140-character limit nor with 40 characters of a 3-byte script.
 MAX_MATERIAL_ROWS = 50
 # The start of the remarks line of the Stock Entry each command type posts, before its key. The
 # stock-entry read uses it only to find a candidate receipt, never as proof.
