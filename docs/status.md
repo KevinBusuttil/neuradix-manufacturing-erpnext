@@ -1,6 +1,7 @@
 # Current status and compatibility
 
-Updated: **13 December 2026** (record PR #10 merged at `3936a8a`, post-merge CI run 48154094638
+Updated: **14 December 2026** (record PR #11 merged at `2569b87`, post-merge CI run 49232465240
+passed: package and frappe-site; no code change. 13 December 2026: record PR #10 merged at `3936a8a`, post-merge CI run 48154094638
 passed; `lot_date_in_future` and the Operator fencing residual accepted for development; no code
 change. 8 December 2026: ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
 `0.5.0-draft`, then increment 2, contract `0.6.0-draft`, below; merged that day at Kevin's
