@@ -7,6 +7,7 @@ Callers translate ``ContractValueError`` into the appropriate Frappe exception.
 import base64
 import binascii
 import datetime as dt
+import hashlib
 import json
 import re
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
@@ -220,11 +221,21 @@ def page_size(value):
     return size
 
 
+def _token(payload):
+    """Names stay UTF-8 (``ensure_ascii`` would spend six characters on each non-ASCII one), so a
+    cursor holding a 140-character name of any script fits ``MAX_CURSOR_LENGTH``."""
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _scope_tag(scope):
+    """The record a scoped cursor pages within, as a fixed-length digest rather than its name."""
+    return hashlib.sha256(scope.encode()).hexdigest()[:32]
+
+
 def encode_cursor(kind, site_id, position, name):
     """Opaque continuation token. It carries position only; scope is re-checked on every call."""
-    payload = {"v": CURSOR_VERSION, "k": kind, "s": site_id, "m": position, "n": name}
-    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    return _token({"v": CURSOR_VERSION, "k": kind, "s": site_id, "m": position, "n": name})
 
 
 def decode_cursor(token, kind, site_id):
@@ -237,18 +248,17 @@ def encode_scoped_cursor(kind, site_id, scope, name, position=None):
 
     ``position`` is an ERP datetime for a (modified, name) keyset, or None for a name keyset.
     """
-    payload = {"v": CURSOR_VERSION, "k": kind, "s": site_id, "o": scope, "n": name}
+    payload = {"v": CURSOR_VERSION, "k": kind, "s": site_id, "o": _scope_tag(scope), "n": name}
     if position is not None:
         payload["m"] = position
-    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    return _token(payload)
 
 
 def decode_scoped_cursor(token, kind, site_id, scope, positioned):
     """``(position, name)`` of a scoped cursor; position is None for a name keyset."""
     members = {"v", "k", "s", "o", "n"} | ({"m"} if positioned else set())
     payload = _cursor_payload(token, kind, site_id, members)
-    if payload["o"] != scope:
+    if not isinstance(scope, str) or payload["o"] != _scope_tag(scope):
         raise ContractValueError("Cursor does not belong to this record")
     position = parse_erp_datetime(payload["m"]) if positioned else None
     return position, payload["n"]

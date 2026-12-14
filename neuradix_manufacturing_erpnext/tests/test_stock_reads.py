@@ -27,6 +27,8 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
     OUTPUT_COMMAND_TYPE,
     RECEIPT_DOCTYPE,
+    REMARKS_PREFIXES,
+    RETURN_COMMAND_TYPE,
     SCHEMA_STOCK_ENTRY_PAGE,
     SCHEMA_WIP_STOCK_PAGE,
     SCHEMA_WORK_ORDER_DETAIL,
@@ -376,6 +378,16 @@ class TestStockReads(RealSiteTestCase):
         ]
         self.assertNotIn(code, lots)
 
+        # Cancelling the order's return still reports the lot it moved: ERPNext unlinks the row's
+        # bundle and clears its batch, and the read finds the cancelled bundle on the row's leg.
+        returned.reload()
+        returned.cancel()
+        row = frappe.get_doc("Stock Entry", returned.name).items[0]
+        self.assertFalse(row.serial_and_batch_bundle or row.batch_no)
+        cancelled = by_name(self.read_in_process(order.name))[returned.name]
+        self.assertEqual((cancelled["kind"], cancelled["state"]), ("return_from_wip", "cancelled"))
+        self.assertEqual(cancelled["rows"][0]["lots"], [{"code": code, "quantity": "2"}])
+
     def test_a_cancelled_entry_reports_the_lots_its_rows_moved(self):
         """ERPNext unlinks a row's bundle on cancel; the read still names the row's own leg."""
         order = self.material_order()
@@ -420,6 +432,36 @@ class TestStockReads(RealSiteTestCase):
         copy.voucher_detail_no = bundle.voucher_detail_no
         copy.docstatus = 2
         copy.db_insert()
+        with self.assertRaises(reads.ContractDataError):
+            self.read_in_process(order.name)
+
+    def test_two_rows_with_one_number_are_refused_not_merged(self):
+        """Frappe keeps an explicit idx: two rows of one number would lose one row if grouped."""
+        order = self.material_order()
+        entry = frappe.get_doc(
+            {
+                "doctype": "Stock Entry",
+                "stock_entry_type": "Material Transfer",
+                "purpose": "Material Transfer",
+                "company": fx.ALPHA.name,
+                "work_order": order.name,
+                "items": [
+                    {
+                        "idx": 1,
+                        "item_code": item_code,
+                        "qty": 1,
+                        "s_warehouse": STORES,
+                        "t_warehouse": WIP_A1,
+                        "uom": fx.UOM,
+                        "conversion_factor": 1,
+                    }
+                    for item_code in (fx.RM_ITEM, fx.RM_ITEM)
+                ],
+            }
+        )
+        entry.insert()
+        entry.submit()
+        self.assertEqual([row.idx for row in entry.reload().items], [1, 1])
         with self.assertRaises(reads.ContractDataError):
             self.read_in_process(order.name)
 
@@ -527,13 +569,13 @@ class TestStockReads(RealSiteTestCase):
     def test_a_receipt_is_reported_only_when_a_committed_receipt_of_the_site_names_the_entry(self):
         order = self.material_order()
 
-        def entry(remarks):
+        def entry(purpose):
             return fx.stock_entry(
                 fx.ALPHA,
-                "Material Transfer",
+                purpose,
                 [(fx.RM_ITEM, "1", STORES, WIP_A1, None)],
                 order.name,
-                remarks=remarks,
+                remarks="placeholder",
             ).name
 
         def receipt(site_id, status, command_type, names):
@@ -549,32 +591,33 @@ class TestStockReads(RealSiteTestCase):
             )
             return key
 
-        prefix = "Neuradix Manufacturing material transfer"
-        # The entries' names are known only after insert: insert first, then the receipts.
-        names = [entry(f"placeholder {index}") for index in range(6)]
-        cases = {}
-        for index, (site_id, status, command_type, refs, words) in enumerate(
-            (
-                (fx.SITE_A1, "committed", TRANSFER_COMMAND_TYPE, True, prefix),  # reported
-                (fx.SITE_B1, "committed", TRANSFER_COMMAND_TYPE, True, prefix),  # other site
-                (fx.SITE_A1, "rejected", TRANSFER_COMMAND_TYPE, True, prefix),  # not committed
-                (fx.SITE_A1, "committed", OUTPUT_COMMAND_TYPE, True, prefix),  # other type
-                (fx.SITE_A1, "committed", TRANSFER_COMMAND_TYPE, False, prefix),  # names another
-                (fx.SITE_A1, "committed", TRANSFER_COMMAND_TYPE, True, "Remarks for"),  # no prefix
-            )
-        ):
-            name = names[index]
-            key = receipt(site_id, status, command_type, [name] if refs else [names[0]])
-            frappe.db.set_value("Stock Entry", name, "remarks", f"{words} {key}; posted.")
-            cases[name] = key
-        items = by_name(self.read_in_process(order.name))
-        self.assertEqual(
-            items[names[0]]["receipt"],
-            {"key": cases[names[0]], "command_type": TRANSFER_COMMAND_TYPE},
+        to_wip, plain = "Material Transfer for Manufacture", "Material Transfer"
+        transfer, back = TRANSFER_COMMAND_TYPE, RETURN_COMMAND_TYPE
+        cases = (
+            # purpose, site, status, command type, names the entry, remarks, reported
+            (to_wip, fx.SITE_A1, "committed", transfer, True, transfer, True),
+            (plain, fx.SITE_A1, "committed", back, True, back, True),  # expired to quarantine
+            (to_wip, fx.SITE_B1, "committed", transfer, True, transfer, False),  # other site
+            (to_wip, fx.SITE_A1, "rejected", transfer, True, transfer, False),  # not committed
+            (to_wip, fx.SITE_A1, "committed", OUTPUT_COMMAND_TYPE, True, transfer, False),  # type
+            (to_wip, fx.SITE_A1, "committed", transfer, False, transfer, False),  # names another
+            (to_wip, fx.SITE_A1, "committed", transfer, True, None, False),  # no prefix
+            (plain, fx.SITE_A1, "committed", transfer, True, transfer, False),  # kind not posted
         )
-        for name in names[1:]:
-            with self.subTest(entry=name):
-                self.assertIsNone(items[name]["receipt"])
+        # The entries' names are known only after insert: insert first, then the receipts.
+        names = [entry(case[0]) for case in cases]
+        expected = {}
+        for name, (_, site_id, status, command_type, refs, prefix, reported) in zip(
+            names, cases, strict=True
+        ):
+            key = receipt(site_id, status, command_type, [name] if refs else [names[0]])
+            words = REMARKS_PREFIXES[prefix] if prefix else "Remarks for"
+            frappe.db.set_value("Stock Entry", name, "remarks", f"{words} {key}; posted.")
+            expected[name] = {"key": key, "command_type": command_type} if reported else None
+        items = by_name(self.read_in_process(order.name))
+        for name in names:
+            with self.subTest(entry=name, kind=items[name]["kind"]):
+                self.assertEqual(items[name]["receipt"], expected[name])
         # Remarks text is never part of the read.
         self.assertNotIn("remarks", json.dumps(items))
 

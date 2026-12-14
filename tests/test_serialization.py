@@ -138,6 +138,28 @@ class CursorAndPageTests(unittest.TestCase):
         with self.assertRaises(ser.ContractValueError):
             ser.decode_cursor(token, "stock_entries", "NXT-A1")
 
+    def test_cursors_with_the_longest_names_of_any_script_fit_the_bound(self):
+        site = "S" * 64
+        position = "2026-09-28 12:00:00.000007"
+        # One to four UTF-8 bytes per character, and characters JSON escapes.
+        for char in ("A", "\u00e9", "\u54c1", "\U0001d538", '"', "\\"):
+            name = char * ser.MAX_NAME_LENGTH
+            with self.subTest(char=char):
+                for kind in ("work_order_deletions", "work_orders"):
+                    token = ser.encode_cursor(kind, site, position, name)
+                    self.assertLessEqual(len(token), ser.MAX_CURSOR_LENGTH)
+                    self.assertEqual(ser.decode_cursor(token, kind, site)[1], name)
+                for kind, positioned in (("stock_entries", True), ("wip_stock", False)):
+                    token = ser.encode_scoped_cursor(
+                        kind, site, name, name, position if positioned else None
+                    )
+                    self.assertLessEqual(len(token), ser.MAX_CURSOR_LENGTH)
+                    self.assertEqual(
+                        ser.decode_scoped_cursor(token, kind, site, name, positioned)[1], name
+                    )
+                    with self.assertRaises(ser.ContractValueError):
+                        ser.decode_scoped_cursor(token, kind, site, name[:-1], positioned)
+
     def test_page_size_bounds(self):
         self.assertEqual(ser.page_size(None), 50)
         self.assertEqual(ser.page_size("200"), 200)

@@ -59,10 +59,15 @@ or certified by this decision.
   journey over HTTP: transfer, cancelled and amended plain transfer, companion-posted output, the
   order's return; access and 404 cases; forged and mismatched receipts; withheld locations and
   cross-order amendments; the ri1 version) and the full suite, 168 tests, passed with capture; all
-  examples recaptured. Fast tests: 81 passed.
-- After review: a cancelled entry reported `lots: null` on batch rows, because ERPNext unlinks a
-  row's bundle and clears its batch on cancel; fixed as above, with a site test that cancels a batch
-  transfer and a return and plants a second bundle (three mutations caught). The size text now
+  examples recaptured. Fast tests: 81 passed. After the review fixes: 9 stock-read site tests and
+  the full suite, 170 tests, and 82 fast tests passed.
+- After review (two rounds): a cancelled entry reported `lots: null` on batch rows, because ERPNext
+  unlinks a row's bundle and clears its batch on cancel; fixed as above, with site tests that cancel
+  a batch transfer to WIP, a plain transfer back and the order's return, and plant a second bundle
+  (three mutations caught). Round 2: a receipt is reported only on an entry of a kind its command
+  type posts; rows are grouped by detail row, and two rows of one index are refused rather than
+  merged; cursors keep names in UTF-8 and bind the order or warehouse by digest, so a 140-character
+  name of any script fits the 1024-character bound (six mutations caught). The size text now
   counts UTF-8 bytes: 50 rows fit only with short names (refused at 140 ASCII characters and with 40
   characters of a 3-byte script), so Manufacturing must also bound the payload's bytes. The command
   request table names `0.7.0-draft`.

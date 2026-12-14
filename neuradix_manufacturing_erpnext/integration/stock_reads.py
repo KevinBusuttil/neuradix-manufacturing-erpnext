@@ -25,12 +25,16 @@ from neuradix_manufacturing_erpnext.integration import identity
 from neuradix_manufacturing_erpnext.integration import serialization as ser
 from neuradix_manufacturing_erpnext.integration import work_orders as reads
 from neuradix_manufacturing_erpnext.integration.constants import (
+    CONSUMPTION_COMMAND_TYPE,
     CONTRACT_VERSION,
+    OUTPUT_COMMAND_TYPE,
     RECEIPT_COMMITTED,
     RECEIPT_DOCTYPE,
     REMARKS_PREFIXES,
+    RETURN_COMMAND_TYPE,
     SCHEMA_STOCK_ENTRY_PAGE,
     SCHEMA_WIP_STOCK_PAGE,
+    TRANSFER_COMMAND_TYPE,
 )
 from neuradix_manufacturing_erpnext.integration.output_posting import posting_datetime
 
@@ -45,6 +49,14 @@ KINDS = {
     "Material Consumption for Manufacture": "consumption",
     "Manufacture": "output",
     "Material Transfer": "transfer",
+}
+# The kinds of entry each command type posts: a return posts the order's return, or a plain
+# transfer of expired lots to quarantine. A receipt is reported only on an entry of these kinds.
+POSTED_KINDS = {
+    OUTPUT_COMMAND_TYPE: frozenset({"output"}),
+    TRANSFER_COMMAND_TYPE: frozenset({"transfer_to_wip"}),
+    RETURN_COMMAND_TYPE: frozenset({"return_from_wip", "transfer"}),
+    CONSUMPTION_COMMAND_TYPE: frozenset({"consumption"}),
 }
 _KEY = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _PREFIX_TYPES = {prefix: command_type for command_type, prefix in REMARKS_PREFIXES.items()}
@@ -139,7 +151,8 @@ def _entry_rows(order, position, after, limit):
                     and amendment.amended_from = entry.name and amendment.docstatus in (1, 2)
                 order by amendment.creation desc, amendment.name desc limit 1
             ) AS amended_by,
-            detail.idx, detail.item_code, CAST(detail.transfer_qty AS CHAR) AS transfer_qty,
+            detail.name AS detail_name, detail.idx, detail.item_code,
+            CAST(detail.transfer_qty AS CHAR) AS transfer_qty,
             detail.stock_uom, detail.s_warehouse, detail.t_warehouse, detail.is_finished_item,
             detail.secondary_item_type, detail.batch_no,
             bundle.name AS bundle_name, lot.batch_no AS lot_batch,
@@ -168,7 +181,7 @@ def _entry_rows(order, position, after, limit):
         left join `tabSerial and Batch Entry` lot
             on lot.parent = bundle.name and lot.parenttype = 'Serial and Batch Bundle'
             and ifnull(lot.batch_no, '') != ''
-        order by entry.modified asc, entry.name asc, detail.idx asc, lot.idx asc
+        order by entry.modified asc, entry.name asc, detail.idx asc, detail.name asc, lot.idx asc
         """,
         params,
         as_dict=True,
@@ -181,13 +194,19 @@ def _entry_rows(order, position, after, limit):
 
 def _entry(site, rows, receipt, zone):
     header = rows[0]
+    # One detail row per row name: Frappe keeps an explicit idx, so two rows can share a number.
     details = {}
     for row in rows:
-        if row.idx is not None:
-            details.setdefault(int(row.idx), []).append(row)
+        if row.detail_name is not None:
+            details.setdefault(row.detail_name, []).append(row)
+    numbers = sorted(int(parts[0].idx) for parts in details.values())
+    if len(set(numbers)) != len(numbers):
+        raise ser.ContractValueError("two rows share a row number")
     entry_kind = kind(header.purpose, header.is_return)
     output = entry_kind == "output"
-    described = [_row(site, parts) for _, parts in sorted(details.items())]
+    described = [
+        _row(site, parts) for parts in sorted(details.values(), key=lambda p: int(p[0].idx))
+    ]
     finished = sum(
         (Decimal(row["quantity"]) for row in described if row["role"] == "finished"), Decimal(0)
     )
@@ -271,14 +290,16 @@ def _receipts(site, headers):
     """Entry name -> ``{key, command_type}`` for entries a committed receipt of the site names.
 
     The remarks prefix only proposes a key. The receipt decides: committed, of this site, of the
-    command type the prefix belongs to, and naming exactly this Stock Entry. Committed receipts
-    are final, so this separate read cannot contradict the page's.
+    command type the prefix belongs to, naming exactly this Stock Entry, which is of a kind that
+    command type posts. Committed receipts are final, so this separate read cannot contradict the
+    page's.
     """
     candidates = {}
     for name, header in headers.items():
         match = REMARKS_KEY.match(header.remarks or "")
-        if match:
-            candidates[name] = (match.group(2), _PREFIX_TYPES[match.group(1)])
+        command_type = _PREFIX_TYPES[match.group(1)] if match else None
+        if match and kind(header.purpose, header.is_return) in POSTED_KINDS[command_type]:
+            candidates[name] = (match.group(2), command_type)
     if not candidates:
         return {}
     keys = tuple(sorted({key for key, _ in candidates.values()}))

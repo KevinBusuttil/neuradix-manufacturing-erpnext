@@ -170,7 +170,8 @@ the v15 behaviour.
 1. Start a pass with `modified_since` = (latest `modified_at` already applied) minus
    `sync.recommended_overlap_seconds` (3900 s) from capabilities, or omit it for a full scan.
 2. Follow `next_cursor` until it is null. A cursor is opaque, bound to its method and site, and
-   carries position only; scope is re-checked on every call.
+   carries position only; scope is re-checked on every call. Every cursor fits the 1024-character
+   bound, even with 140-character names in any script.
 3. Upsert items by `name`; ignore an item whose `version` equals the stored one. Do not advance a
    stored watermark past a record that failed to apply.
 4. Read `work_order_deletions` the same way. Apply a marker only when the stored record's
@@ -826,7 +827,7 @@ cursor bound to the method, site and order (another order's cursor answers 417).
 | `amended_from`, `amended_by` | The cancelled entry this one amends and the newest entry amending this one, each only when it names the same order and is submitted or cancelled; otherwise null |
 | `for_quantity` | ERPNext's For Quantity (`fg_completed_qty`); `0` when none was given |
 | `finished_quantity`, `process_loss_quantity` | Outputs only (the sum of the finished rows, and the entry's loss); null for every other kind |
-| `rows` | Per row: `row` (its index), `item_code`, `quantity` and `stock_uom` (the stock quantity), `role` (`finished`, `secondary` for co- and by-products and scrap, else `material`), `source` and `target`, and `lots` |
+| `rows` | Per row (in `row` order; two rows of one index are a contract data error, never merged): `row` (its index), `item_code`, `quantity` and `stock_uom` (the stock quantity), `role` (`finished`, `secondary` for co- and by-products and scrap, else `material`), `source` and `target`, and `lots` |
 | `receipt` | `{key, command_type}` when a committed receipt of this site names the entry; else null |
 
 - **Withheld locations.** `source` and `target` are null when the row has none, else
@@ -843,9 +844,11 @@ cursor bound to the method, site and order (another order's cursor answers 417).
   null (untracked items, and serial-only bundles, which this version does not report).
 - **Receipts.** The remarks prefix of each command type (below) followed by a key and `;` only
   proposes a key. The receipt decides: it must be committed, of this site, of the command type that
-  prefix belongs to, and its `native_refs` must name this Stock Entry. A forged or reused remarks
+  prefix belongs to, and its `native_refs` must name this Stock Entry, which must be of a kind that
+  command type posts (output: `output`; transfer: `transfer_to_wip`; return: `return_from_wip`, or
+  `transfer` for expired lots to quarantine; consumption: `consumption`). A forged or reused remarks
   line therefore reads as no receipt (tested: other site, rejected, other type, names another
-  entry, no prefix). Remarks text is never returned.
+  entry, no prefix, a kind the type does not post). Remarks text is never returned.
 - **What it never returns:** prices, rates, valuation, amounts, accounts or remarks.
 - **Consistency.** The page's entries, rows, amendments and lots come from one statement, so one
   read view covers them even at READ COMMITTED. Receipts are read separately; committed receipts
