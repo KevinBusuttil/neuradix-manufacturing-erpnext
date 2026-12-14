@@ -50,7 +50,8 @@ guard reads only the site's own configuration (a bench-wide flag is refused; the
 guard has the same change, checked the same way), its cases were
 corrected and extended (stopped and closed orders, cancellation in an order's own WIP, the two
 transfer caps, unmeasured surplus), and every command was rerun once on a new site; the record
-reports that run.
+reports that run. A second review corrected one count and added `leftovers` (an order's return
+after a plain transfer back, in its own WIP, and a lot that expired in WIP), run once on that site.
 
 ## ADR-0010 checks and a rejected effect's side effects (8 December 2026)
 

@@ -3,7 +3,7 @@
 Run from the bench's sites directory as the bench user (run.sh does this):
     ../env/bin/python <path>/probe.py <site> <command>
 Commands: setup; transfer; measured; consumption; returns; returns_closed; close; batches;
-cancel; reads; unanchored; sweep.
+cancel; reads; unanchored; sweep; leftovers.
 Prints one JSON object per line. Synthetic data only; never run it against a real site: it
 creates a company, items and stock, and changes Stock and Manufacturing Settings. It refuses to
 run unless the site's own ``site_config.json`` sets ``adr0012_probe_disposable`` (``bench --site
@@ -1009,6 +1009,112 @@ def sweep():
     frappe.db.commit()
 
 
+def leftovers():
+    """What is left in an order's own WIP: its return after a plain transfer back, and a lot that
+    expired while in WIP (its expiry date is moved to yesterday after the transfer, standing in
+    for time passing)."""
+    from erpnext.manufacturing.doctype.work_order.work_order import (
+        close_work_order,
+        make_stock_return_entry,
+    )
+    from frappe.utils import add_days, nowdate
+
+    set_mfg(backflush_raw_materials_based_on="BOM", material_consumption=0)
+    own = new_wip()
+    wo = make_wo("FG-PLAIN", 10, wip_warehouse=own)
+    entry(wo, "Material Transfer for Manufacture", 6)
+    entry(wo, "Manufacture", 4)
+    attempt(
+        "plain transfer of RM-1 2 back to stores naming the order (own WIP)",
+        lambda: {
+            "rows": rows(plain_back(wo, 2)),
+            "order": wo_state(wo),
+            "left_in_wip": {"RM-1": wip("RM-1", own), "RM-2": wip("RM-2", own)},
+        },
+    )
+    close_work_order(wo, "Closed")
+
+    def ret(explicit=None):
+        se = make_stock_return_entry(wo)
+        proposed = rows(se)
+        for r in se.items:
+            if explicit and r.item_code in explicit:
+                r.qty = explicit[r.item_code]
+        se.insert()
+        se.submit()
+        return {"proposed": proposed, "rows": rows(se), "order": wo_state(wo)}
+
+    attempt("closed: the order's return as proposed (own WIP)", ret)
+    attempt(
+        "closed: the order's return with what is left (RM-1 2, RM-2 2)",
+        lambda: ret({"RM-1": 2, "RM-2": 2}),
+    )
+
+    own_b = new_wip()
+    wo_b = make_wo("FG-B", 10, wip_warehouse=own_b)
+    code = f"RMB-EXP-{frappe.db.count('Batch', {'batch_id': ['like', 'RMB-EXP-%']}) + 1}"
+    frappe.get_doc(
+        {
+            "doctype": "Batch",
+            "batch_id": code,
+            "item": "RM-B",
+            "manufacturing_date": add_days(nowdate(), -20),
+            "expiry_date": add_days(nowdate(), 10),
+        }
+    ).insert()
+
+    def stock_entry(purpose, frm, to, qty, **header):
+        se = frappe.get_doc(
+            {
+                "doctype": "Stock Entry",
+                "company": COMPANY,
+                "stock_entry_type": purpose,
+                **header,
+                "items": [
+                    {
+                        "item_code": "RM-B",
+                        "qty": qty,
+                        "s_warehouse": frm,
+                        "t_warehouse": to,
+                        "basic_rate": 10,
+                        "use_serial_batch_fields": 1,
+                        "batch_no": code,
+                    }
+                ],
+            }
+        )
+        se.insert()
+        se.submit()
+        return se
+
+    stock_entry("Material Receipt", None, STORES, 10)
+    stock_entry(
+        "Material Transfer for Manufacture", STORES, own_b, 6, work_order=wo_b, fg_completed_qty=0
+    )
+    frappe.db.set_value("Batch", code, "expiry_date", add_days(nowdate(), -1))
+    close_work_order(wo_b, "Closed")
+
+    def expired_return():
+        se = make_stock_return_entry(wo_b)
+        for r in se.items:
+            r.use_serial_batch_fields = 1
+            r.batch_no = code
+            r.serial_and_batch_bundle = None
+        se.insert()
+        se.submit()
+        return {"rows": rows(se), "order": wo_state(wo_b)}
+
+    attempt(f"closed: the order's return of expired {code} 6", expired_return)
+    attempt(
+        f"closed: plain transfer of expired {code} 6 back to stores naming the order",
+        lambda: {
+            "rows": rows(stock_entry("Material Transfer", own_b, STORES, 6, work_order=wo_b)),
+            "left_in_wip": wip("RM-B", own_b),
+        },
+    )
+    frappe.db.commit()
+
+
 def make_consumption(wo):
     from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
 
@@ -1033,6 +1139,7 @@ COMMANDS = {
     "cancel": cancel,
     "reads": reads,
     "sweep": sweep,
+    "leftovers": leftovers,
 }
 
 if __name__ == "__main__":
