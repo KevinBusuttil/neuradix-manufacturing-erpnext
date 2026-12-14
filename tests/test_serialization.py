@@ -10,6 +10,24 @@ from neuradix_manufacturing_erpnext.integration import serialization as ser
 NEW_YORK = ZoneInfo("America/New_York")
 
 
+class SignedDecimalTests(unittest.TestCase):
+    def test_signed_balances(self):
+        cases = {
+            "0.000000000": "0",
+            "-0.000000000": "0",
+            "-12.500000000": "-12.5",
+            "100.000000000": "100",
+            "-0.000000001": "-0.000000001",
+            Decimal("-3"): "-3",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(ser.signed_decimal(raw), expected)
+        for bad in (None, True, -1.5, "1e3", "--1", "1234567890123", " 1", "NaN"):
+            with self.subTest(bad=bad), self.assertRaises(ser.ContractValueError):
+                ser.signed_decimal(bad)
+
+
 class DecimalTests(unittest.TestCase):
     def test_canonical_exact_strings(self):
         cases = {
@@ -89,6 +107,36 @@ class CursorAndPageTests(unittest.TestCase):
         for token in ("", "!!!", "e30", "a" * 1025, None, 7):
             with self.subTest(token=token), self.assertRaises(ser.ContractValueError):
                 ser.decode_cursor(token, "work_orders", "NXT-A1")
+
+    def test_scoped_cursor_is_bound_to_method_site_and_record(self):
+        token = ser.encode_scoped_cursor(
+            "stock_entries", "NXT-A1", "WO-1", "STE-9", "2026-09-28 12:00:00.000007"
+        )
+        position, name = ser.decode_scoped_cursor(token, "stock_entries", "NXT-A1", "WO-1", True)
+        self.assertEqual(position, dt.datetime(2026, 9, 28, 12, 0, 0, 7))
+        self.assertEqual(name, "STE-9")
+        for kind, site, record, positioned in (
+            ("wip_stock", "NXT-A1", "WO-1", True),
+            ("stock_entries", "NXT-B1", "WO-1", True),
+            ("stock_entries", "NXT-A1", "WO-2", True),
+            ("stock_entries", "NXT-A1", "WO-1", False),
+        ):
+            with self.subTest(kind=kind, site=site, record=record, positioned=positioned):
+                with self.assertRaises(ser.ContractValueError):
+                    ser.decode_scoped_cursor(token, kind, site, record, positioned)
+        # A name keyset carries no position, and a cursor of another shape is refused.
+        by_name = ser.encode_scoped_cursor("wip_stock", "NXT-A1", "WIP - A", "NX-RM-1")
+        self.assertEqual(
+            ser.decode_scoped_cursor(by_name, "wip_stock", "NXT-A1", "WIP - A", False),
+            (None, "NX-RM-1"),
+        )
+        with self.assertRaises(ser.ContractValueError):
+            ser.decode_scoped_cursor(by_name, "wip_stock", "NXT-A1", "WIP - A", True)
+        plain = ser.encode_cursor("wip_stock", "NXT-A1", "2026-09-28 12:00:00.000007", "X")
+        with self.assertRaises(ser.ContractValueError):
+            ser.decode_scoped_cursor(plain, "wip_stock", "NXT-A1", "WIP - A", True)
+        with self.assertRaises(ser.ContractValueError):
+            ser.decode_cursor(token, "stock_entries", "NXT-A1")
 
     def test_page_size_bounds(self):
         self.assertEqual(ser.page_size(None), 50)

@@ -18,7 +18,7 @@
       "const": "neuradix.erpnext.work_order_detail.v1"
     },
     "contract_version": {
-      "const": "0.6.0-draft"
+      "const": "0.7.0-draft"
     },
     "source": {
       "$ref": "#/$defs/source"
@@ -73,6 +73,11 @@
         "production_plan_item",
         "sub_assembly_item"
       ]
+    },
+    "required_items_version": {
+      "type": "string",
+      "pattern": "^ri1:[0-9a-f]{64}$",
+      "description": "Version of the order's required items, form ri1 (ADR-0012 M12): opaque to consumers, sent back unchanged as required_items_version."
     },
     "site": {
       "type": "object",
@@ -153,6 +158,7 @@
         "quantities",
         "references",
         "required_items",
+        "required_items_version",
         "skip_transfer",
         "status",
         "stock_uom",
@@ -452,6 +458,9 @@
           "items": {
             "$ref": "#/$defs/work_order_required_item"
           }
+        },
+        "required_items_version": {
+          "$ref": "#/$defs/required_items_version"
         },
         "operations": {
           "type": "array",
@@ -787,7 +796,8 @@
         "quantities",
         "row",
         "source_warehouse",
-        "stock_uom"
+        "stock_uom",
+        "tracking"
       ],
       "properties": {
         "row": {
@@ -842,6 +852,27 @@
         },
         "allow_alternative_item": {
           "type": "boolean"
+        },
+        "tracking": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "has_batch_no",
+            "has_expiry_date",
+            "has_serial_no"
+          ],
+          "properties": {
+            "has_batch_no": {
+              "type": "boolean"
+            },
+            "has_expiry_date": {
+              "type": "boolean"
+            },
+            "has_serial_no": {
+              "type": "boolean"
+            }
+          },
+          "description": "The component item's live tracking flags (ADR-0012 M8)."
         },
         "quantities": {
           "type": "object",

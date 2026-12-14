@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-CONTRACT_VERSION = "0.6.0-draft"
+CONTRACT_VERSION = "0.7.0-draft"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "neuradix_manufacturing_erpnext" / "contracts"
 BASE_ID = "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/"
@@ -43,6 +43,9 @@ INSTANT = (
     r"(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
 )
 FINGERPRINT = r"^wo1:[0-9a-f]{64}$"
+REQUIRED_ITEMS_VERSION = r"^ri1:[0-9a-f]{64}$"
+# A stock balance can be negative where the ERP allows negative stock; never "-0".
+SIGNED_DECIMAL = r"^(0|-?[1-9][0-9]{0,11}(\.[0-9]{0,8}[1-9])?|-?0\.[0-9]{0,8}[1-9])$"
 # A lot code: 1-140 characters, no control characters (C0, DEL, C1), no '<' or '>' (Frappe refuses
 # them in a document name and sanitizes text holding them), no leading or trailing white space.
 # White space is ECMAScript's \s spelled out, so every regex dialect reads it alike (Python's and
@@ -74,6 +77,96 @@ OUTPUT_REJECTION_CODES = [
     "precision_exceeded",
     "unit_mismatch",
     "unsupported_order",
+]
+OUTPUT_PAYLOAD_SCHEMA_V2 = OUTPUT_COMMAND_TYPE + ".v2"
+OUTPUT_V2_REJECTION_CODES = sorted(
+    [
+        *OUTPUT_REJECTION_CODES,
+        "component_not_measured",
+        "component_not_required",
+        "consumption_not_recorded",
+        "consumption_settings_unsupported",
+        "duplicate_row",
+        "input_lot_expired",
+        "input_lot_not_found",
+        "input_lot_policy_mismatch",
+        "lot_short_in_wip",
+        "required_items_changed",
+        "unmeasured_batch_component",
+    ]
+)
+# Material command types (ADR-0012): defined, not executable before increment 2.
+TRANSFER_COMMAND_TYPE = "neuradix.erpnext.transfer_material_to_wip"
+RETURN_COMMAND_TYPE = "neuradix.erpnext.return_material_from_wip"
+CONSUMPTION_COMMAND_TYPE = "neuradix.erpnext.record_material_consumption"
+_ORDER_CODES = [
+    "erp_validation",
+    "intent_expired",
+    "order_cancelled",
+    "order_changed",
+    "order_not_found",
+    "order_stopped",
+    "period_closed",
+    "precision_exceeded",
+    "required_items_changed",
+    "unit_mismatch",
+    "unsupported_order",
+]
+_ROW_CODES = ["component_not_required", "duplicate_row", "lot_not_found", "lot_policy_mismatch"]
+MATERIAL_REJECTION_CODES = {
+    TRANSFER_COMMAND_TYPE: sorted(
+        [
+            *_ORDER_CODES,
+            *_ROW_CODES,
+            "insufficient_material",
+            "location_mismatch",
+            "lot_expired",
+            "order_closed",
+            "transfer_above_requirement",
+        ]
+    ),
+    RETURN_COMMAND_TYPE: sorted(
+        [
+            *_ORDER_CODES,
+            *_ROW_CODES,
+            "location_mismatch",
+            "lot_expired",
+            "lot_not_expired",
+            "lot_short_in_wip",
+            "order_not_completed",
+        ]
+    ),
+    CONSUMPTION_COMMAND_TYPE: sorted(
+        [*_ORDER_CODES, *_ROW_CODES, "lot_expired", "lot_short_in_wip", "order_closed"]
+    ),
+}
+# Command type -> (payload schema, payload definition, result definition).
+MATERIAL_TYPES = {
+    TRANSFER_COMMAND_TYPE: (
+        TRANSFER_COMMAND_TYPE + ".v1",
+        "transfer_material_to_wip_payload",
+        "transfer_material_to_wip_result",
+    ),
+    RETURN_COMMAND_TYPE: (
+        RETURN_COMMAND_TYPE + ".v1",
+        "return_material_from_wip_payload",
+        "return_material_from_wip_result",
+    ),
+    CONSUMPTION_COMMAND_TYPE: (
+        CONSUMPTION_COMMAND_TYPE + ".v1",
+        "record_material_consumption_payload",
+        "record_material_consumption_result",
+    ),
+}
+MAX_MATERIAL_ROWS = 50
+RECEIPT_COMMAND_TYPES = sorted([OUTPUT_COMMAND_TYPE, *MATERIAL_TYPES])
+STOCK_ENTRY_KINDS = [
+    "consumption",
+    "other",
+    "output",
+    "return_from_wip",
+    "transfer",
+    "transfer_to_wip",
 ]
 BACKFLUSH_BASES = ["bom", "material_transferred", "unknown"]
 
@@ -107,6 +200,18 @@ DEFS = {
         "description": "ERP wall-clock time with the ERP system time zone offset (not site time).",
     },
     "erp_date": {"type": "string", "format": "date", "pattern": ERP_DATE},
+    "signed_decimal": {
+        "type": "string",
+        "pattern": SIGNED_DECIMAL,
+        "description": "Exact decimal that may be negative (a stock balance), as a string; same "
+        "form as decimal, with a leading - below zero, never -0.",
+    },
+    "required_items_version": {
+        "type": "string",
+        "pattern": REQUIRED_ITEMS_VERSION,
+        "description": "Version of the order's required items, form ri1 (ADR-0012 M12): opaque "
+        "to consumers, sent back unchanged as required_items_version.",
+    },
     "positive_decimal": {
         "type": "string",
         "pattern": POSITIVE_DECIMAL,
@@ -226,6 +331,13 @@ DEFS = {
             "stock_uom": nullable({"$ref": "#/$defs/doc_name"}),
             "include_item_in_manufacturing": {"type": "boolean"},
             "allow_alternative_item": {"type": "boolean"},
+            "tracking": obj(
+                {
+                    key: {"type": "boolean"}
+                    for key in ("has_batch_no", "has_expiry_date", "has_serial_no")
+                },
+            )
+            | {"description": "The component item's live tracking flags (ADR-0012 M8)."},
             "quantities": obj(
                 {
                     key: {"$ref": "#/$defs/decimal"}
@@ -330,6 +442,7 @@ DEFS = {
                 "type": "array",
                 "items": {"$ref": "#/$defs/work_order_required_item"},
             },
+            "required_items_version": {"$ref": "#/$defs/required_items_version"},
             "operations": {"type": "array", "items": {"$ref": "#/$defs/work_order_operation"}},
         }
     ),
@@ -436,6 +549,234 @@ DEFS = {
 }
 
 
+def location():
+    """A row's warehouse: named when it is in the site's subtree, withheld (null) otherwise."""
+    schema = obj(
+        {
+            "warehouse": nullable({"$ref": "#/$defs/doc_name"}),
+            "in_site": {"type": "boolean"},
+        }
+    )
+    schema["allOf"] = [
+        {
+            "if": {"properties": {"in_site": {"const": True}}, "required": ["in_site"]},
+            "then": {"properties": {"warehouse": {"$ref": "#/$defs/doc_name"}}},
+            "else": {"properties": {"warehouse": NULL}},
+        }
+    ]
+    return schema
+
+
+def material_row():
+    return obj(
+        {
+            "item_code": {"$ref": "#/$defs/doc_name"},
+            "quantity": {"$ref": "#/$defs/positive_decimal"},
+            "uom": {"$ref": "#/$defs/doc_name"},
+            "lot": nullable({"type": "string", "pattern": LOT_CODE}),
+        }
+    )
+
+
+def material_rows(minimum):
+    return {
+        "type": "array",
+        "minItems": minimum,
+        "maxItems": MAX_MATERIAL_ROWS,
+        "items": {"$ref": "#/$defs/material_row"},
+        "description": "At most 50 rows; an item and lot appear once (duplicate_row). The "
+        "payload's 16 KiB bound applies too.",
+    }
+
+
+def material_payload(extra):
+    return obj(
+        {
+            "order": {"$ref": "#/$defs/doc_name"},
+            "order_version": {"$ref": "#/$defs/order_fingerprint"},
+            "required_items_version": {"$ref": "#/$defs/required_items_version"},
+            **extra,
+            "rows": material_rows(1),
+            "occurred_at": nullable({"$ref": "#/$defs/instant"}),
+            "deadline": {"$ref": "#/$defs/instant"},
+        }
+    )
+
+
+def stock_entry():
+    entry = obj(
+        {
+            "stock_entry": {"$ref": "#/$defs/doc_name"},
+            "kind": {
+                "enum": STOCK_ENTRY_KINDS,
+                "description": "transfer_to_wip and return_from_wip (Material Transfer for "
+                "Manufacture without and with is_return), consumption (Material Consumption for "
+                "Manufacture), output (Manufacture), transfer (a plain Material Transfer), other.",
+            },
+            "erp_purpose": {"type": "string", "minLength": 1, "maxLength": 140},
+            "state": {"enum": ["submitted", "cancelled"]},
+            "version": {"$ref": "#/$defs/version"},
+            "posted_at": {"$ref": "#/$defs/erp_timestamp"},
+            "amended_from": nullable({"$ref": "#/$defs/doc_name"}),
+            "amended_by": nullable({"$ref": "#/$defs/doc_name"}),
+            "for_quantity": {"$ref": "#/$defs/decimal"},
+            "finished_quantity": nullable({"$ref": "#/$defs/decimal"}),
+            "process_loss_quantity": nullable({"$ref": "#/$defs/decimal"}),
+            "rows": {"type": "array", "items": {"$ref": "#/$defs/stock_entry_row"}},
+            "receipt": nullable(
+                obj(
+                    {
+                        "key": {"$ref": "#/$defs/command_key"},
+                        "command_type": {"enum": RECEIPT_COMMAND_TYPES},
+                    }
+                )
+            ),
+        }
+    )
+    entry["allOf"] = [
+        {
+            "if": {"properties": {"kind": {"const": "output"}}, "required": ["kind"]},
+            "then": {
+                "properties": {
+                    "finished_quantity": {"not": NULL},
+                    "process_loss_quantity": {"not": NULL},
+                }
+            },
+            "else": {"properties": {"finished_quantity": NULL, "process_loss_quantity": NULL}},
+        }
+    ]
+    return entry
+
+
+DEFS.update(
+    {
+        "stock_location": location(),
+        "lot_quantity": obj(
+            {"code": {"$ref": "#/$defs/doc_name"}, "quantity": {"$ref": "#/$defs/decimal"}}
+        ),
+        "stock_entry_row": obj(
+            {
+                "row": {"type": "integer", "minimum": 1},
+                "item_code": {"$ref": "#/$defs/doc_name"},
+                "quantity": {"$ref": "#/$defs/decimal"},
+                "stock_uom": nullable({"$ref": "#/$defs/doc_name"}),
+                "role": {"enum": ["finished", "material", "secondary"]},
+                "source": nullable({"$ref": "#/$defs/stock_location"}),
+                "target": nullable({"$ref": "#/$defs/stock_location"}),
+                "lots": nullable(
+                    {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"$ref": "#/$defs/lot_quantity"},
+                    }
+                ),
+            }
+        ),
+        "stock_entry": stock_entry(),
+        "wip_stock_item": obj(
+            {
+                "item_code": {"$ref": "#/$defs/doc_name"},
+                "stock_uom": nullable({"$ref": "#/$defs/doc_name"}),
+                "quantity": {"$ref": "#/$defs/signed_decimal"},
+                "lots": nullable(
+                    {
+                        "type": "array",
+                        "items": obj(
+                            {
+                                "code": {"$ref": "#/$defs/doc_name"},
+                                "quantity": {"$ref": "#/$defs/signed_decimal"},
+                            }
+                        ),
+                        "description": "Null for an item without batches; otherwise its lots "
+                        "with a non-zero balance.",
+                    }
+                ),
+            }
+        ),
+        "material_row": material_row(),
+        "transfer_material_to_wip_payload": material_payload(
+            {"source_location": {"$ref": "#/$defs/doc_name"}}
+        ),
+        "return_material_from_wip_payload": material_payload(
+            {
+                "mode": {"enum": ["expired_to_quarantine", "order_return"]},
+                "target_location": {"$ref": "#/$defs/doc_name"},
+            }
+        ),
+        "record_material_consumption_payload": material_payload({}),
+        "transfer_material_to_wip_result": obj(
+            {
+                "stock_entry": {"$ref": "#/$defs/doc_name"},
+                "posted_at": {"$ref": "#/$defs/erp_timestamp"},
+                "source_warehouse": {"$ref": "#/$defs/doc_name"},
+                "target_warehouse": {"$ref": "#/$defs/doc_name"},
+            }
+        ),
+        "return_material_from_wip_result": obj(
+            {
+                "stock_entry": {"$ref": "#/$defs/doc_name"},
+                "posted_at": {"$ref": "#/$defs/erp_timestamp"},
+                "mode": {"enum": ["expired_to_quarantine", "order_return"]},
+                "source_warehouse": {"$ref": "#/$defs/doc_name"},
+                "target_warehouse": {"$ref": "#/$defs/doc_name"},
+            }
+        ),
+        "record_material_consumption_result": obj(
+            {
+                "stock_entry": {"$ref": "#/$defs/doc_name"},
+                "posted_at": {"$ref": "#/$defs/erp_timestamp"},
+                "source_warehouse": {"$ref": "#/$defs/doc_name"},
+            }
+        ),
+    }
+)
+
+
+def output_payload_v2():
+    """Version 1's members with the measured-rows material policy (ADR-0012 M3)."""
+    v1 = DEFS["record_production_output_payload"]["properties"]
+    payload = obj(
+        {
+            **v1,
+            "material_policy": {"enum": ["as_configured_in_erp", "explicit_rows"]},
+            "required_items_version": nullable({"$ref": "#/$defs/required_items_version"}),
+            "measured_items": {
+                "type": "array",
+                "maxItems": MAX_MATERIAL_ROWS,
+                "uniqueItems": True,
+                "items": {"$ref": "#/$defs/doc_name"},
+                "description": "The components the site's policy measures for this order; the "
+                "companion writes every other included component at the BOM share.",
+            },
+            "consumption": material_rows(0)
+            | {
+                "description": "Measured consumption from the order's WIP warehouse, at most "
+                "50 rows, each of a measured component; an item and lot appear once."
+            },
+        }
+    )
+    payload["allOf"] = [
+        {
+            "if": {
+                "properties": {"material_policy": {"const": "as_configured_in_erp"}},
+                "required": ["material_policy"],
+            },
+            "then": {
+                "properties": {
+                    "required_items_version": NULL,
+                    "measured_items": {"maxItems": 0},
+                    "consumption": {"maxItems": 0},
+                }
+            },
+            "else": {"properties": {"required_items_version": {"not": NULL}}},
+        }
+    ]
+    return payload
+
+
+DEFS["record_production_output_payload_v2"] = output_payload_v2()
+
+
 def receipt_variant(status, command, applied, fenced, result, rejection, refs):
     """One closed receipt shape; every member is always present."""
     return obj(
@@ -469,31 +810,55 @@ def absent(_schema):
     return NULL
 
 
+def receipt_binding(status, command_type, then, payload_schema=None):
+    properties = {"status": {"const": status}, "command_type": {"const": command_type}}
+    required = ["status", "command_type"]
+    if payload_schema:
+        properties["payload_schema"] = {"const": payload_schema}
+        required.append("payload_schema")
+    return {"if": {"properties": properties, "required": required}, "then": {"properties": then}}
+
+
+def receipt_bindings():
+    """Each known command type's typed result and refusal codes (both output versions share
+    the result)."""
+    rules = [
+        receipt_binding(
+            "committed",
+            OUTPUT_COMMAND_TYPE,
+            {"result": {"$ref": "#/$defs/record_production_output_result"}},
+        ),
+        receipt_binding(
+            "rejected",
+            OUTPUT_COMMAND_TYPE,
+            {"rejection_code": {"enum": OUTPUT_REJECTION_CODES}},
+            OUTPUT_PAYLOAD_SCHEMA,
+        ),
+        receipt_binding(
+            "rejected",
+            OUTPUT_COMMAND_TYPE,
+            {"rejection_code": {"enum": OUTPUT_V2_REJECTION_CODES}},
+            OUTPUT_PAYLOAD_SCHEMA_V2,
+        ),
+    ]
+    for command_type, (_, _, result) in MATERIAL_TYPES.items():
+        rules.append(
+            receipt_binding("committed", command_type, {"result": {"$ref": "#/$defs/" + result}})
+        )
+        rules.append(
+            receipt_binding(
+                "rejected",
+                command_type,
+                {"rejection_code": {"enum": MATERIAL_REJECTION_CODES[command_type]}},
+            )
+        )
+    return rules
+
+
 DEFS["command_receipt"] = {
     "description": "Durable receipt of one command key. committed and rejected are final. "
     "A fenced receipt that no request applied carries no command members.",
-    "allOf": [
-        {
-            "if": {
-                "properties": {
-                    "status": {"const": "committed"},
-                    "command_type": {"const": OUTPUT_COMMAND_TYPE},
-                },
-                "required": ["status", "command_type"],
-            },
-            "then": {"properties": {"result": {"$ref": "#/$defs/record_production_output_result"}}},
-        },
-        {
-            "if": {
-                "properties": {
-                    "status": {"const": "rejected"},
-                    "command_type": {"const": OUTPUT_COMMAND_TYPE},
-                },
-                "required": ["status", "command_type"],
-            },
-            "then": {"properties": {"rejection_code": {"enum": OUTPUT_REJECTION_CODES}}},
-        },
-    ],
+    "allOf": receipt_bindings(),
     "oneOf": [
         receipt_variant(
             "committed",
@@ -595,6 +960,14 @@ def capabilities():
                 "outcome_schema": {"const": "neuradix.erpnext.command_outcome.v1"},
                 "fence_schema": {"const": "neuradix.erpnext.fence_result.v1"},
                 "production_output_schema": {"const": "neuradix.erpnext.production_output.v1"},
+                "stock_entry_page_schema": {
+                    "const": "neuradix.erpnext.stock_entry_page.v1",
+                    "description": "The order's Stock Entries (ADR-0012 M11); Operator only.",
+                },
+                "wip_stock_page_schema": {
+                    "const": "neuradix.erpnext.wip_stock_page.v1",
+                    "description": "Stock of one WIP warehouse by item and lot; Operator only.",
+                },
                 "key_scope": {"const": "erp_instance"},
                 "hash": {"const": "sha256-canonical-v1"},
                 "command_types": {
@@ -671,6 +1044,28 @@ def capabilities():
                     "type": "boolean",
                     "description": "make_serial_no_batch_from_work_order (ADR-0010 O4 route 2).",
                 },
+                "extra_transfer_percentage": nullable(
+                    {
+                        "$ref": "#/$defs/decimal",
+                        "description": "Manufacturing Settings transfer_extra_materials_"
+                        "percentage (empty is 0), reported as the allowance is: truncated, or "
+                        "null when it cannot be expressed (ADR-0012 M5).",
+                    }
+                ),
+                "per_bom_component_check": {
+                    "type": "boolean",
+                    "description": "validate_components_quantities_per_bom; the measured-rows "
+                    "policy needs it off (ADR-0012 M3).",
+                },
+                "continuous_consumption": {
+                    "type": "boolean",
+                    "description": "material_consumption (ADR-0012 E7).",
+                },
+                "cost_from_consumption_entries": {
+                    "type": "boolean",
+                    "description": "get_rm_cost_from_consumption_entry; the measured-rows policy "
+                    "needs it off while continuous_consumption is on (ADR-0012 M3).",
+                },
             }
         ),
         "source": {"$ref": "#/$defs/source"},
@@ -694,6 +1089,55 @@ def command_request():
         "origin": {"$ref": "#/$defs/origin"},
         "payload_hash": {"$ref": "#/$defs/payload_hash"},
     }
+
+
+def request_bindings():
+    """Each known command type admits only its payload schemas, and each payload schema its
+    command type and payload definition."""
+    payloads = {
+        OUTPUT_COMMAND_TYPE: [
+            (OUTPUT_PAYLOAD_SCHEMA, "record_production_output_payload"),
+            (OUTPUT_PAYLOAD_SCHEMA_V2, "record_production_output_payload_v2"),
+        ],
+        **{
+            command_type: [(schema, payload)]
+            for command_type, (schema, payload, _) in MATERIAL_TYPES.items()
+        },
+    }
+    rules = []
+    for command_type, versions in payloads.items():
+        schemas = [schema for schema, _ in versions]
+        rules.append(
+            {
+                "if": {
+                    "properties": {"command_type": {"const": command_type}},
+                    "required": ["command_type"],
+                },
+                "then": {
+                    "properties": {
+                        "payload_schema": {"const": schemas[0]}
+                        if len(schemas) == 1
+                        else {"enum": schemas}
+                    }
+                },
+            }
+        )
+        for schema, payload in versions:
+            rules.append(
+                {
+                    "if": {
+                        "properties": {"payload_schema": {"const": schema}},
+                        "required": ["payload_schema"],
+                    },
+                    "then": {
+                        "properties": {
+                            "command_type": {"const": command_type},
+                            "payload": {"$ref": "#/$defs/" + payload},
+                        }
+                    },
+                }
+            )
+    return rules
 
 
 def production_output():
@@ -855,22 +1299,7 @@ def build():
             "Companion command request",
             command_request(),
             "The `command` member of a submit_command JSON body. Unknown members are refused.",
-            {
-                "allOf": [
-                    {
-                        "if": {
-                            "properties": {"command_type": {"const": OUTPUT_COMMAND_TYPE}},
-                            "required": ["command_type"],
-                        },
-                        "then": {
-                            "properties": {
-                                "payload_schema": {"const": OUTPUT_PAYLOAD_SCHEMA},
-                                "payload": {"$ref": "#/$defs/record_production_output_payload"},
-                            }
-                        },
-                    }
-                ]
-            },
+            {"allOf": request_bindings()},
         ),
         "neuradix.erpnext.command_result.v1": document(
             "neuradix.erpnext.command_result.v1",
@@ -925,6 +1354,29 @@ def build():
             "Current ERP state of the Stock Entry that a committed "
             "neuradix.erpnext.record_production_output receipt references (EN-03, for "
             "reconciliation). Returned inside Frappe's `message` wrapper.",
+        ),
+        "neuradix.erpnext.stock_entry_page.v1": document(
+            "neuradix.erpnext.stock_entry_page.v1",
+            "Scoped ERPNext Stock Entries of one Work Order",
+            {
+                **page("neuradix.erpnext.stock_entry_page.v1", "#/$defs/stock_entry"),
+                "work_order": {"$ref": "#/$defs/doc_name"},
+            },
+            "Submitted and cancelled Stock Entries that name one Work Order of the site, ordered "
+            "by (modified, name), with their rows (ADR-0012 M11). Warehouses outside the site are "
+            "withheld; no price or valuation. Operator principals only. Returned inside Frappe's "
+            "`message` wrapper.",
+        ),
+        "neuradix.erpnext.wip_stock_page.v1": document(
+            "neuradix.erpnext.wip_stock_page.v1",
+            "Scoped ERPNext WIP stock",
+            {
+                **page("neuradix.erpnext.wip_stock_page.v1", "#/$defs/wip_stock_item"),
+                "warehouse": {"$ref": "#/$defs/doc_name"},
+            },
+            "The ERP's stock in one WIP warehouse of the site, by item and lot, ordered by item "
+            "code; items with a zero balance are left out (ADR-0012 M6, M12). Operator principals "
+            "only. Returned inside Frappe's `message` wrapper.",
         ),
         "neuradix.erpnext.capabilities.v1": document(
             "neuradix.erpnext.capabilities.v1",

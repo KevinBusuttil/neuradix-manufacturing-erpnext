@@ -7,7 +7,8 @@ Both reads run in the request's transaction; under MariaDB's default REPEATABLE 
 isolation they see one snapshot (Frappe does not override the isolation level).
 
 The detail read also reports facts of the order's own BOM, production item, stock unit and
-Production Plan row that output recording needs (EN-03, ADR-0010). They are read server-side by
+Production Plan row that output recording needs (EN-03, ADR-0010), and its components' tracking
+flags and required-items version (ADR-0012). They are read server-side by
 name, without the linked DocTypes' permissions (the Reader holds Work Order read only), and only
 after the order itself passed the permission checks. Nothing here takes a lock: a locking read of
 the plan row could deadlock with a concurrent posting (ADR-0010 validation).
@@ -20,6 +21,7 @@ import frappe
 
 from neuradix_manufacturing_erpnext.integration import erp_settings, scope
 from neuradix_manufacturing_erpnext.integration import fingerprint as fp
+from neuradix_manufacturing_erpnext.integration import required_items as ri
 from neuradix_manufacturing_erpnext.integration import serialization as ser
 from neuradix_manufacturing_erpnext.integration.constants import (
     CONTRACT_VERSION,
@@ -86,7 +88,7 @@ def _serialize(name, build):
         raise ContractDataError(f"Work Order {name}: {exc}") from exc
 
 
-def _require_role_read():
+def require_role_read():
     """Every method requires the role's Work Order read DocPerm, including deletion markers."""
     if not frappe.has_permission("Work Order", "read"):
         raise frappe.PermissionError(NOT_PERMITTED_MESSAGE)
@@ -110,7 +112,7 @@ def _visible_amendment_sources(site, rows):
     )
 
 
-def _context(site):
+def read_context(site):
     zone_name = frappe.utils.get_system_timezone()
     try:
         zone = ser.system_zone(zone_name)
@@ -123,7 +125,7 @@ def _context(site):
     }
 
 
-def _select(site, extra_filters=None, or_filters=None, limit=None):
+def select_orders(site, extra_filters=None, or_filters=None, limit=None):
     """Permission-checked selection of in-scope Work Order rows ordered by (modified, name)."""
     if not site.warehouses:
         return []
@@ -194,12 +196,12 @@ def _summary(row, zone, visible_sources):
 
 
 def list_work_orders(site, cursor=None, modified_since=None, page_size=None):
-    _require_role_read()
+    require_role_read()
     try:
         size = ser.page_size(page_size)
         if cursor and modified_since:
             raise ser.ContractValueError("Use either cursor or modified_since, not both")
-        zone, envelope = _context(site)
+        zone, envelope = read_context(site)
         extra, or_filters = [], None
         if cursor:
             position, name = ser.decode_cursor(cursor, CURSOR_WORK_ORDERS, site.site_id)
@@ -211,7 +213,7 @@ def list_work_orders(site, cursor=None, modified_since=None, page_size=None):
     except ser.ContractValueError as exc:
         _invalid(exc)
 
-    rows = _select(site, extra, or_filters, limit=size + 1)
+    rows = select_orders(site, extra, or_filters, limit=size + 1)
     scanned = rows[:size]
     next_cursor = None
     if len(rows) > size:
@@ -238,12 +240,16 @@ def list_work_orders(site, cursor=None, modified_since=None, page_size=None):
     }
 
 
-def get_work_order(site, name):
-    _require_role_read()
+def visible_order(site, name):
+    """The stored row of an order the principal may read in ``site``; otherwise 404.
+
+    Unknown, draft, out-of-scope and unreadable orders, and a name differing in case, look
+    identical. Also used by the material reads (ADR-0012 M11, M12).
+    """
+    require_role_read()
     if not isinstance(name, str) or not name or len(name) > ser.MAX_NAME_LENGTH:
         raise frappe.DoesNotExistError(NOT_FOUND_MESSAGE)
-    zone, envelope = _context(site)
-    rows = _select(site, [["name", "=", name]], limit=1)
+    rows = select_orders(site, [["name", "=", name]], limit=1)
     if not rows or rows[0].name != name or not scope.contains(site, rows[0]):
         raise frappe.DoesNotExistError(NOT_FOUND_MESSAGE)
     # Document-level check through Frappe (role, controller hooks); sharing cannot widen it.
@@ -252,6 +258,12 @@ def get_work_order(site, name):
     row = _fetch([name]).get(name)
     if row is None or not scope.contains(site, row):
         raise frappe.DoesNotExistError(NOT_FOUND_MESSAGE)
+    return row
+
+
+def get_work_order(site, name):
+    row = visible_order(site, name)
+    zone, envelope = read_context(site)
     sources = _visible_amendment_sources(site, [row])
     work_order = _serialize(name, lambda: _detail(site, row, name, zone, sources))
     return {
@@ -284,10 +296,12 @@ def _detail(site, row, name, zone, sources):
             "transfer_material_against": ser.transfer_against(row.transfer_material_against),
             "has_serial_no": ser.flag(row.has_serial_no),
             "has_batch_no": ser.flag(row.has_batch_no),
-            "required_items": _required_items(name),
             "operations": _operations(name, zone),
         }
     )
+    rows = _required_item_rows(name)
+    work_order["required_items"] = [_required_item(row) for row in rows]
+    work_order["required_items_version"] = ri.of_rows(rows)
     return work_order
 
 
@@ -481,41 +495,58 @@ def _plan_row_confined(site, row, plan_row, reference_field, reference_name):
     return all(scope.located_in(site, other) for other in others)
 
 
-def _required_items(name):
+def _required_item_rows(name):
+    """The order's required items with each component item's live tracking flags.
+
+    One statement, so the rows and the flags in the version come from one read view.
+    """
     rows = frappe.db.sql(
         """
-        select idx, item_code, item_name, operation, source_warehouse, stock_uom,
-            include_item_in_manufacturing, allow_alternative_item,
-            CAST(required_qty AS CHAR) AS required_qty,
-            CAST(transferred_qty AS CHAR) AS transferred_qty,
-            CAST(consumed_qty AS CHAR) AS consumed_qty,
-            CAST(returned_qty AS CHAR) AS returned_qty
-        from `tabWork Order Item`
-        where parent = %(name)s and parenttype = 'Work Order' and parentfield = 'required_items'
-        order by idx asc
+        select required.idx, required.item_code, required.item_name, required.operation,
+            required.source_warehouse, required.stock_uom,
+            required.include_item_in_manufacturing, required.allow_alternative_item,
+            CAST(required.required_qty AS CHAR) AS required_qty,
+            CAST(required.transferred_qty AS CHAR) AS transferred_qty,
+            CAST(required.consumed_qty AS CHAR) AS consumed_qty,
+            CAST(required.returned_qty AS CHAR) AS returned_qty,
+            item.name AS item_found, item.has_batch_no, item.has_expiry_date, item.has_serial_no
+        from `tabWork Order Item` required
+        left join `tabItem` item on item.name = required.item_code
+        where required.parent = %(name)s and required.parenttype = 'Work Order'
+            and required.parentfield = 'required_items'
+        order by required.idx asc
         """,
         {"name": name},
         as_dict=True,
     )
-    return [
-        {
-            "row": int(row.idx),
-            "item_code": row.item_code,
-            "item_name": ser.optional_text(row.item_name),
-            "operation": ser.optional_text(row.operation),
-            "source_warehouse": ser.optional_text(row.source_warehouse),
-            "stock_uom": ser.optional_text(row.stock_uom),
-            "include_item_in_manufacturing": ser.flag(row.include_item_in_manufacturing),
-            "allow_alternative_item": ser.flag(row.allow_alternative_item),
-            "quantities": {
-                "required": ser.exact_decimal(row.required_qty),
-                "transferred": ser.exact_decimal(row.transferred_qty),
-                "consumed": ser.exact_decimal(row.consumed_qty),
-                "returned": ser.exact_decimal(row.returned_qty),
-            },
-        }
-        for row in rows
-    ]
+    for row in rows:
+        if row.item_found is None:
+            raise ser.ContractValueError(f"Required item {row.item_code!r} does not exist")
+    return rows
+
+
+def _required_item(row):
+    return {
+        "row": int(row.idx),
+        "item_code": row.item_code,
+        "item_name": ser.optional_text(row.item_name),
+        "operation": ser.optional_text(row.operation),
+        "source_warehouse": ser.optional_text(row.source_warehouse),
+        "stock_uom": ser.optional_text(row.stock_uom),
+        "include_item_in_manufacturing": ser.flag(row.include_item_in_manufacturing),
+        "allow_alternative_item": ser.flag(row.allow_alternative_item),
+        "tracking": {
+            "has_batch_no": ser.flag(row.has_batch_no),
+            "has_expiry_date": ser.flag(row.has_expiry_date),
+            "has_serial_no": ser.flag(row.has_serial_no),
+        },
+        "quantities": {
+            "required": ser.exact_decimal(row.required_qty),
+            "transferred": ser.exact_decimal(row.transferred_qty),
+            "consumed": ser.exact_decimal(row.consumed_qty),
+            "returned": ser.exact_decimal(row.returned_qty),
+        },
+    }
 
 
 def _operations(name, zone):
@@ -568,12 +599,12 @@ def list_deletions(site, cursor=None, deleted_since=None, page_size=None):
     newer than ``last_version``. The scan is limited to the site's scope in SQL, so a cursor
     never refers to another Company's or site's deletion.
     """
-    _require_role_read()
+    require_role_read()
     try:
         size = ser.page_size(page_size)
         if cursor and deleted_since:
             raise ser.ContractValueError("Use either cursor or deleted_since, not both")
-        zone, envelope = _context(site)
+        zone, envelope = read_context(site)
         warehouses = tuple(sorted(site.warehouses)) or ("",)
         params = {
             "limit": size + 1,

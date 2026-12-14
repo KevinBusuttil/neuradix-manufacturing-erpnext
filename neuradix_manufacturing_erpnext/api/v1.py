@@ -3,7 +3,8 @@
 Every method denies Guest. Business reads (GET) require an active integration principal (a
 dedicated user holding the Neuradix Integration Reader role, bound to Manufacturing sites by a
 Neuradix Integration Principal record). The command methods (EN-02) and the posted-output read
-(EN-03) additionally require the Neuradix Integration Operator role, and submitting an output
+(EN-03) and the material reads (ADR-0012) additionally require the Neuradix Integration Operator
+role, and submitting an output
 posting the Neuradix Integration Poster role. The executable command types (a synthetic test
 operation and output posting) exist only on test configurations, which production sites do not
 set. Administrator and System Manager may read bootstrap capability metadata but are not
@@ -19,6 +20,7 @@ from neuradix_manufacturing_erpnext.integration import (
     identity,
     operations,
     output_read,
+    stock_reads,
 )
 from neuradix_manufacturing_erpnext.integration import work_orders as reads
 
@@ -101,3 +103,17 @@ def production_output(site=None, key=None):
     """The current ERP state of the Stock Entry a committed output receipt references (EN-03)."""
     _authenticated_user()
     return output_read.production_output(site, key)
+
+
+@frappe.whitelist(methods=["GET"])
+def stock_entries(site=None, order=None, cursor=None, page_size=None):
+    """One page of the submitted and cancelled Stock Entries naming an order (ADR-0012 M11)."""
+    _authenticated_user()
+    return stock_reads.stock_entries(site, order, cursor=cursor, page_size=page_size)
+
+
+@frappe.whitelist(methods=["GET"])
+def wip_stock(site=None, warehouse=None, cursor=None, page_size=None):
+    """One page of the stock in one of the site's WIP warehouses, by item and lot (ADR-0012)."""
+    _authenticated_user()
+    return stock_reads.wip_stock(site, warehouse, cursor=cursor, page_size=page_size)

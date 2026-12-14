@@ -39,6 +39,8 @@ EXAMPLES = {
     "production_output_submitted.json": PRODUCTION_OUTPUT,
     "production_output_cancelled.json": PRODUCTION_OUTPUT,
     "production_output_deleted.json": PRODUCTION_OUTPUT,
+    "stock_entry_page.json": "neuradix.erpnext.stock_entry_page.v1",
+    "wip_stock_page.json": "neuradix.erpnext.wip_stock_page.v1",
 }
 
 
@@ -95,7 +97,12 @@ class ContractSchemaTests(unittest.TestCase):
         files = {path.name for path in (CONTRACTS / "examples").glob("*.json")}
         self.assertEqual(
             files - set(EXAMPLES),
-            {"errors.json", "command_hash_vectors.json", "order_fingerprint_vectors.json"},
+            {
+                "errors.json",
+                "command_hash_vectors.json",
+                "order_fingerprint_vectors.json",
+                "required_items_version_vectors.json",
+            },
         )
 
     def test_observed_command_examples_cover_each_outcome(self):
@@ -212,7 +219,7 @@ class ContractSchemaTests(unittest.TestCase):
         hashed = vector["vectors"][0]
         request = {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.6.0-draft",
+            "contract_version": "0.7.0-draft",
             "key": "0190a6f2-7c1e-7b3a-9f00-1d2e3f4051aa",
             "generation": 1,
             **hashed["input"],
@@ -240,7 +247,7 @@ class ContractSchemaTests(unittest.TestCase):
         hashed = vector["vectors"][0]
         return {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.6.0-draft",
+            "contract_version": "0.7.0-draft",
             "key": "0190a6f2-7c1e-7b3a-9f00-1d2e3f4051aa",
             "generation": 1,
             "site": "NXT-A1",
@@ -287,7 +294,8 @@ class ContractSchemaTests(unittest.TestCase):
         missing = copy.deepcopy(request)
         del missing["payload"]["deadline"]
         cases = {
-            "other payload version": dict(request, payload_schema=OUTPUT_TYPE + ".v2"),
+            "other payload version": dict(request, payload_schema=OUTPUT_TYPE + ".v3"),
+            "version 1 payload as version 2": dict(request, payload_schema=OUTPUT_TYPE + ".v2"),
             "bare command type": dict(request, command_type="record_production_output"),
             "missing deadline": missing,
             "extra member": payload(operator="x"),
@@ -490,7 +498,7 @@ class ContractSchemaTests(unittest.TestCase):
         output_validator = validator(PRODUCTION_OUTPUT)
         base = {
             "schema": PRODUCTION_OUTPUT,
-            "contract_version": "0.6.0-draft",
+            "contract_version": "0.7.0-draft",
             **{
                 member: example("command_result_committed.json")[member]
                 for member in ("generated_at", "source", "site", "key")

@@ -1,0 +1,145 @@
+{
+  "schema": "neuradix.erpnext.required_items_version_vectors.v1",
+  "contract_version": "0.7.0-draft",
+  "form": "ri1",
+  "members": [
+    "has_batch_no",
+    "has_expiry_date",
+    "has_serial_no",
+    "include_item_in_manufacturing",
+    "item_code",
+    "operation",
+    "required_qty",
+    "row",
+    "stock_uom"
+  ],
+  "vectors": [
+    {
+      "name": "batch_tracked_and_untracked",
+      "note": "Two components: one batch- and expiry-tracked, one untracked.",
+      "input": [
+        {
+          "row": 1,
+          "item_code": "NX-RM-FLOUR",
+          "operation": null,
+          "stock_uom": "Kg",
+          "required_qty": "60",
+          "include_item_in_manufacturing": true,
+          "has_batch_no": true,
+          "has_expiry_date": true,
+          "has_serial_no": false
+        },
+        {
+          "row": 2,
+          "item_code": "NX-RM-SUGAR",
+          "operation": null,
+          "stock_uom": "Kg",
+          "required_qty": "15",
+          "include_item_in_manufacturing": true,
+          "has_batch_no": false,
+          "has_expiry_date": false,
+          "has_serial_no": false
+        }
+      ],
+      "canonical": "{\"items\":[{\"has_batch_no\":true,\"has_expiry_date\":true,\"has_serial_no\":false,\"include_item_in_manufacturing\":true,\"item_code\":\"NX-RM-FLOUR\",\"operation\":null,\"required_qty\":\"60\",\"row\":1,\"stock_uom\":\"Kg\"},{\"has_batch_no\":false,\"has_expiry_date\":false,\"has_serial_no\":false,\"include_item_in_manufacturing\":true,\"item_code\":\"NX-RM-SUGAR\",\"operation\":null,\"required_qty\":\"15\",\"row\":2,\"stock_uom\":\"Kg\"}]}",
+      "version": "ri1:e601120cc5692cb44e7b6d0227de9d86b573b041223139faa564242191dd0ee5"
+    },
+    {
+      "name": "required_quantity_edited",
+      "note": "The same rows with one required quantity edited: the version changes; the exact decimal has no trailing fraction zeros.",
+      "input": [
+        {
+          "row": 1,
+          "item_code": "NX-RM-FLOUR",
+          "operation": null,
+          "stock_uom": "Kg",
+          "required_qty": "60.25",
+          "include_item_in_manufacturing": true,
+          "has_batch_no": true,
+          "has_expiry_date": true,
+          "has_serial_no": false
+        },
+        {
+          "row": 2,
+          "item_code": "NX-RM-SUGAR",
+          "operation": null,
+          "stock_uom": "Kg",
+          "required_qty": "15",
+          "include_item_in_manufacturing": true,
+          "has_batch_no": false,
+          "has_expiry_date": false,
+          "has_serial_no": false
+        }
+      ],
+      "canonical": "{\"items\":[{\"has_batch_no\":true,\"has_expiry_date\":true,\"has_serial_no\":false,\"include_item_in_manufacturing\":true,\"item_code\":\"NX-RM-FLOUR\",\"operation\":null,\"required_qty\":\"60.25\",\"row\":1,\"stock_uom\":\"Kg\"},{\"has_batch_no\":false,\"has_expiry_date\":false,\"has_serial_no\":false,\"include_item_in_manufacturing\":true,\"item_code\":\"NX-RM-SUGAR\",\"operation\":null,\"required_qty\":\"15\",\"row\":2,\"stock_uom\":\"Kg\"}]}",
+      "version": "ri1:3bc1a3d23ebbd8055fdeac0179d711aeeda5081caf8929955ec6057d45f0df14"
+    },
+    {
+      "name": "tracking_changed",
+      "note": "The same rows after the untracked component became batch-tracked: live item flags are members.",
+      "input": [
+        {
+          "row": 1,
+          "item_code": "NX-RM-FLOUR",
+          "operation": null,
+          "stock_uom": "Kg",
+          "required_qty": "60",
+          "include_item_in_manufacturing": true,
+          "has_batch_no": true,
+          "has_expiry_date": true,
+          "has_serial_no": false
+        },
+        {
+          "row": 2,
+          "item_code": "NX-RM-SUGAR",
+          "operation": null,
+          "stock_uom": "Kg",
+          "required_qty": "15",
+          "include_item_in_manufacturing": true,
+          "has_batch_no": true,
+          "has_expiry_date": false,
+          "has_serial_no": false
+        }
+      ],
+      "canonical": "{\"items\":[{\"has_batch_no\":true,\"has_expiry_date\":true,\"has_serial_no\":false,\"include_item_in_manufacturing\":true,\"item_code\":\"NX-RM-FLOUR\",\"operation\":null,\"required_qty\":\"60\",\"row\":1,\"stock_uom\":\"Kg\"},{\"has_batch_no\":true,\"has_expiry_date\":false,\"has_serial_no\":false,\"include_item_in_manufacturing\":true,\"item_code\":\"NX-RM-SUGAR\",\"operation\":null,\"required_qty\":\"15\",\"row\":2,\"stock_uom\":\"Kg\"}]}",
+      "version": "ri1:0e8b0903a6b1c69e77bec15eac14667e9e8821bb86f31551509d8f663a32df68"
+    },
+    {
+      "name": "operation_excluded_non_ascii",
+      "note": "Missing values are null; text is raw UTF-8 without normalization; a component left out of manufacturing.",
+      "input": [
+        {
+          "row": 1,
+          "item_code": "Pâte-ÉCLAIR base",
+          "operation": "Mixing",
+          "stock_uom": null,
+          "required_qty": "1.5",
+          "include_item_in_manufacturing": true,
+          "has_batch_no": false,
+          "has_expiry_date": false,
+          "has_serial_no": false
+        },
+        {
+          "row": 3,
+          "item_code": "NX-PKG-FILM",
+          "operation": null,
+          "stock_uom": "Nos",
+          "required_qty": "2",
+          "include_item_in_manufacturing": false,
+          "has_batch_no": false,
+          "has_expiry_date": false,
+          "has_serial_no": false
+        }
+      ],
+      "canonical": "{\"items\":[{\"has_batch_no\":false,\"has_expiry_date\":false,\"has_serial_no\":false,\"include_item_in_manufacturing\":true,\"item_code\":\"Pâte-ÉCLAIR base\",\"operation\":\"Mixing\",\"required_qty\":\"1.5\",\"row\":1,\"stock_uom\":null},{\"has_batch_no\":false,\"has_expiry_date\":false,\"has_serial_no\":false,\"include_item_in_manufacturing\":false,\"item_code\":\"NX-PKG-FILM\",\"operation\":null,\"required_qty\":\"2\",\"row\":3,\"stock_uom\":\"Nos\"}]}",
+      "version": "ri1:c74616ef0b639911c9aeaf640df3090f56f5ed38401030f0f30c860927c3a048"
+    },
+    {
+      "name": "no_required_items",
+      "note": "An order without required items.",
+      "input": [],
+      "canonical": "{\"items\":[]}",
+      "version": "ri1:eef46741adfc3a9f76294d3b78f37a45f113092ac9d44ee77c7a038a88ff09a1"
+    }
+  ]
+}

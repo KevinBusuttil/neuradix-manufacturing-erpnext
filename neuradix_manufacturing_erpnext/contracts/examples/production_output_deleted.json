@@ -1,7 +1,7 @@
 {
-  "contract_version": "0.6.0-draft",
-  "generated_at": "2026-12-08T08:02:06.458154-05:00",
-  "key": "fbd2efcc-bb8a-44fe-8222-5012f8684fcf",
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-14T16:48:58.868651-05:00",
+  "key": "f4ddb2c4-fb9d-45d5-adad-6dbafab4ac3f",
   "output": {
     "amended_by": null,
     "batch": null,
@@ -10,7 +10,7 @@
     "process_loss_quantity": null,
     "rows": [],
     "state": "deleted",
-    "stock_entry": "MAT-STE-2026-00079",
+    "stock_entry": "MAT-STE-2026-00481",
     "version": null,
     "work_order": null
   },

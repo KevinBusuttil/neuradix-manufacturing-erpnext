@@ -1,6 +1,6 @@
 """Contract identifiers and fixed limits shared by the endpoints and dependency-free tests."""
 
-CONTRACT_VERSION = "0.6.0-draft"
+CONTRACT_VERSION = "0.7.0-draft"
 
 INTEGRATION_ROLE = "Neuradix Integration Reader"
 # Optional second role of a principal: submit, fence and look up command receipts (EN-02).
@@ -31,6 +31,9 @@ SCHEMA_COMMAND_RESULT = "neuradix.erpnext.command_result.v1"
 SCHEMA_COMMAND_OUTCOME = "neuradix.erpnext.command_outcome.v1"
 SCHEMA_FENCE_RESULT = "neuradix.erpnext.fence_result.v1"
 SCHEMA_PRODUCTION_OUTPUT = "neuradix.erpnext.production_output.v1"
+# Material reads (ADR-0012 M11, M12; contract 0.7.0-draft): Operator principals only.
+SCHEMA_STOCK_ENTRY_PAGE = "neuradix.erpnext.stock_entry_page.v1"
+SCHEMA_WIP_STOCK_PAGE = "neuradix.erpnext.wip_stock_page.v1"
 
 # EN-03: record finished output against a released Work Order (ADR-0010). The command type is
 # part of the contract from 0.5.0-draft and executable from 0.6.0-draft, on test configurations
@@ -60,8 +63,103 @@ OUTPUT_REJECTION_CODES = (
     "unit_mismatch",
     "unsupported_order",
 )
+# The output command's second payload version (ADR-0012 M3, contract 0.7.0-draft): the
+# measured-rows material policy. Defined, not executable: listed in no command_types until
+# increment 2. Version 1 stays as it is.
+OUTPUT_PAYLOAD_SCHEMA_V2 = "neuradix.erpnext.record_production_output.v2"
+OUTPUT_V2_REJECTION_CODES = tuple(
+    sorted(
+        (
+            *OUTPUT_REJECTION_CODES,
+            "component_not_measured",
+            "component_not_required",
+            "consumption_not_recorded",
+            "consumption_settings_unsupported",
+            "duplicate_row",
+            "input_lot_expired",
+            "input_lot_not_found",
+            "input_lot_policy_mismatch",
+            "lot_short_in_wip",
+            "required_items_changed",
+            "unmeasured_batch_component",
+        )
+    )
+)
+# Material command types (ADR-0012 M5, M7, M4; contract 0.7.0-draft). Defined, not executable:
+# listed in no command_types until increment 2 registers them on test configurations.
+TRANSFER_COMMAND_TYPE = "neuradix.erpnext.transfer_material_to_wip"
+RETURN_COMMAND_TYPE = "neuradix.erpnext.return_material_from_wip"
+CONSUMPTION_COMMAND_TYPE = "neuradix.erpnext.record_material_consumption"
+MATERIAL_COMMAND_TYPES = (CONSUMPTION_COMMAND_TYPE, RETURN_COMMAND_TYPE, TRANSFER_COMMAND_TYPE)
+MATERIAL_PAYLOAD_SCHEMAS = {
+    command_type: command_type + ".v1" for command_type in MATERIAL_COMMAND_TYPES
+}
+_ORDER_CODES = (
+    "erp_validation",
+    "intent_expired",
+    "order_cancelled",
+    "order_changed",
+    "order_not_found",
+    "order_stopped",
+    "period_closed",
+    "precision_exceeded",
+    "required_items_changed",
+    "unit_mismatch",
+    "unsupported_order",
+)
+_ROW_CODES = (
+    "component_not_required",
+    "duplicate_row",
+    "lot_not_found",
+    "lot_policy_mismatch",
+)
+MATERIAL_REJECTION_CODES = {
+    TRANSFER_COMMAND_TYPE: tuple(
+        sorted(
+            (
+                *_ORDER_CODES,
+                *_ROW_CODES,
+                "insufficient_material",
+                "location_mismatch",
+                "lot_expired",
+                "order_closed",
+                "transfer_above_requirement",
+            )
+        )
+    ),
+    RETURN_COMMAND_TYPE: tuple(
+        sorted(
+            (
+                *_ORDER_CODES,
+                *_ROW_CODES,
+                "location_mismatch",
+                "lot_expired",
+                "lot_not_expired",
+                "lot_short_in_wip",
+                "order_not_completed",
+            )
+        )
+    ),
+    CONSUMPTION_COMMAND_TYPE: tuple(
+        sorted((*_ORDER_CODES, *_ROW_CODES, "lot_expired", "lot_short_in_wip", "order_closed"))
+    ),
+}
+RETURN_MODES = ("expired_to_quarantine", "order_return")
+# Rows of one material command, and measured components and consumption rows of one output
+# intent (ADR-0012 M3). With names of about 40 characters 50 rows fit the 16 KiB payload.
+MAX_MATERIAL_ROWS = 50
+# The start of the remarks line of the Stock Entry each command type posts, before its key. The
+# stock-entry read uses it only to find a candidate receipt, never as proof.
+REMARKS_PREFIXES = {
+    OUTPUT_COMMAND_TYPE: "Neuradix Manufacturing output intent",
+    TRANSFER_COMMAND_TYPE: "Neuradix Manufacturing material transfer",
+    RETURN_COMMAND_TYPE: "Neuradix Manufacturing material return",
+    CONSUMPTION_COMMAND_TYPE: "Neuradix Manufacturing material consumption",
+}
 # Work Order fingerprint (ADR-0010 O6): form identifier, the prefix of every fingerprint.
 FINGERPRINT_FORM = "wo1"
+# Required-items version (ADR-0012 M12): form identifier, the prefix of every version.
+REQUIRED_ITEMS_FORM = "ri1"
 
 # Command receipts (EN-02). One receipt per command key per ERP instance (Frappe site).
 COMMAND_KEY_SCOPE = "erp_instance"

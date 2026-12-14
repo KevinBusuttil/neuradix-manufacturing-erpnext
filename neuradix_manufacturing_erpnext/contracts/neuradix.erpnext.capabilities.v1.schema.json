@@ -24,7 +24,7 @@
       "const": "neuradix.erpnext.capabilities.v1"
     },
     "contract_version": {
-      "const": "0.6.0-draft"
+      "const": "0.7.0-draft"
     },
     "maturity": {
       "enum": [
@@ -93,7 +93,9 @@
         "outcome_schema",
         "production_output_schema",
         "request_schema",
-        "result_schema"
+        "result_schema",
+        "stock_entry_page_schema",
+        "wip_stock_page_schema"
       ],
       "properties": {
         "request_schema": {
@@ -110,6 +112,14 @@
         },
         "production_output_schema": {
           "const": "neuradix.erpnext.production_output.v1"
+        },
+        "stock_entry_page_schema": {
+          "const": "neuradix.erpnext.stock_entry_page.v1",
+          "description": "The order's Stock Entries (ADR-0012 M11); Operator only."
+        },
+        "wip_stock_page_schema": {
+          "const": "neuradix.erpnext.wip_stock_page.v1",
+          "description": "Stock of one WIP warehouse by item and lot; Operator only."
         },
         "key_scope": {
           "const": "erp_instance"
@@ -228,8 +238,12 @@
       "additionalProperties": false,
       "required": [
         "backflush_basis",
+        "continuous_consumption",
+        "cost_from_consumption_entries",
+        "extra_transfer_percentage",
         "order_created_batches",
         "overproduction_allowance_percentage",
+        "per_bom_component_check",
         "quantity_precision"
       ],
       "properties": {
@@ -257,6 +271,29 @@
         "order_created_batches": {
           "type": "boolean",
           "description": "make_serial_no_batch_from_work_order (ADR-0010 O4 route 2)."
+        },
+        "extra_transfer_percentage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal",
+              "description": "Manufacturing Settings transfer_extra_materials_percentage (empty is 0), reported as the allowance is: truncated, or null when it cannot be expressed (ADR-0012 M5)."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "per_bom_component_check": {
+          "type": "boolean",
+          "description": "validate_components_quantities_per_bom; the measured-rows policy needs it off (ADR-0012 M3)."
+        },
+        "continuous_consumption": {
+          "type": "boolean",
+          "description": "material_consumption (ADR-0012 E7)."
+        },
+        "cost_from_consumption_entries": {
+          "type": "boolean",
+          "description": "get_rm_cost_from_consumption_entry; the measured-rows policy needs it off while continuous_consumption is on (ADR-0012 M3)."
         }
       }
     },

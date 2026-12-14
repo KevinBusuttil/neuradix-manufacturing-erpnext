@@ -69,6 +69,21 @@ def exact_decimal(value):
     return rendered
 
 
+def signed_decimal(value):
+    """Canonical exact decimal that may be negative: a stock balance (the ERP can allow negative
+    stock). Same form as :func:`exact_decimal`, with a leading ``-`` below zero and never ``-0``.
+    """
+    if isinstance(value, bool) or value is None or isinstance(value, float):
+        raise ContractValueError("Quantity must be read as exact decimal text")
+    text = str(value)
+    if not _DECIMAL_SOURCE.fullmatch(text):
+        raise ContractValueError(f"Unsupported decimal value: {text!r}")
+    number = Decimal(text)
+    if number == 0:
+        return "0"
+    return format(number.normalize(), "f")
+
+
 def allowance_decimal(value):
     """The over-production allowance as reported, or None when the contract cannot express it.
 
@@ -213,6 +228,33 @@ def encode_cursor(kind, site_id, position, name):
 
 
 def decode_cursor(token, kind, site_id):
+    payload = _cursor_payload(token, kind, site_id, {"v", "k", "s", "m", "n"})
+    return parse_erp_datetime(payload["m"]), payload["n"]
+
+
+def encode_scoped_cursor(kind, site_id, scope, name, position=None):
+    """A cursor that also binds the record it pages within (an order or a warehouse).
+
+    ``position`` is an ERP datetime for a (modified, name) keyset, or None for a name keyset.
+    """
+    payload = {"v": CURSOR_VERSION, "k": kind, "s": site_id, "o": scope, "n": name}
+    if position is not None:
+        payload["m"] = position
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_scoped_cursor(token, kind, site_id, scope, positioned):
+    """``(position, name)`` of a scoped cursor; position is None for a name keyset."""
+    members = {"v", "k", "s", "o", "n"} | ({"m"} if positioned else set())
+    payload = _cursor_payload(token, kind, site_id, members)
+    if payload["o"] != scope:
+        raise ContractValueError("Cursor does not belong to this record")
+    position = parse_erp_datetime(payload["m"]) if positioned else None
+    return position, payload["n"]
+
+
+def _cursor_payload(token, kind, site_id, members):
     if not isinstance(token, str) or not token or len(token) > MAX_CURSOR_LENGTH:
         raise ContractValueError("Invalid cursor")
     try:
@@ -220,7 +262,7 @@ def decode_cursor(token, kind, site_id):
         payload = json.loads(raw)
     except (binascii.Error, ValueError, UnicodeDecodeError) as exc:
         raise ContractValueError("Invalid cursor") from exc
-    if not isinstance(payload, dict) or set(payload) != {"v", "k", "s", "m", "n"}:
+    if not isinstance(payload, dict) or set(payload) != members:
         raise ContractValueError("Invalid cursor")
     if payload["v"] != CURSOR_VERSION or payload["k"] != kind:
         raise ContractValueError("Cursor does not belong to this method or contract version")
@@ -229,8 +271,7 @@ def decode_cursor(token, kind, site_id):
     name = payload["n"]
     if not isinstance(name, str) or not name or len(name) > MAX_NAME_LENGTH:
         raise ContractValueError("Invalid cursor")
-    position = parse_erp_datetime(payload["m"])
-    return position, name
+    return payload
 
 
 def work_order_status(raw):
