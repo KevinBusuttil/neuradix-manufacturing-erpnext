@@ -27,8 +27,9 @@ decision/plan documents and coordinate any shared-contract change with Manufactu
   `0.3.0-draft` before it); `0.5.0-draft` (EN-03 increment 1, contract only) and `0.6.0-draft`
   (increment 2, posting on test configurations only) merged on 8 December 2026; `0.7.0-draft`
   (ADR-0012 increment 1: material reads and command definitions) merged on 15 December 2026
-  (PR #15); increment 2 makes the material command types and output payload version 2 executable
-  on test configurations only, under the same contract version. Do not reintroduce v15.
+  (PR #15); increment 2, merged on 15 December 2026 (PR #17), makes the material command types and
+  output payload version 2 executable on test configurations only, under the same contract
+  version. Do not reintroduce v15.
 - EN-02 (receipts, conflict detection and outcome discovery), selected by Kevin on 5 December
   2026 from the neutral intent draft with its business policies pending, merged on 6 December 2026
   in PR #5, coordinated with Manufacturing's MF-02 increment 6 (Manufacturing PR #12). On
