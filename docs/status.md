@@ -1,6 +1,7 @@
 # Current status and compatibility
 
-Updated: **14 December 2026** (ADR-0012 checks on a disposable site, below; no app change. Record PR #11 merged at `2569b87`, post-merge CI run 49232465240
+Updated: **14 December 2026** (ADR-0012 checks on a disposable site, then its valuation run after
+it was accepted for development, below; no app change. Record PR #11 merged at `2569b87`, post-merge CI run 49232465240
 passed: package and frappe-site; no code change. 13 December 2026: record PR #10 merged at `3936a8a`, post-merge CI run 48154094638
 passed; `lot_date_in_future` and the Operator fencing residual accepted for development; no code
 change. 8 December 2026: ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
@@ -41,8 +42,9 @@ or certified by this decision.
 
 ## ADR-0012 checks: measured material inputs (14 December 2026)
 
-Manufacturing's ADR-0012 (proposed) relies on how v16.61.0 treats transfers to work in progress,
-measured consumption, returns and raw-material batches. Checked on a disposable site:
+Manufacturing's ADR-0012 (accepted for development on 14 December 2026) relies on how v16.61.0
+treats transfers to work in progress, measured consumption, returns and raw-material batches.
+Checked on a disposable site:
 [validation record](validation/adr-0012-erpnext-2026-12-14.md); probe in
 `tools/validation/adr0012`. Direct document operations only: no companion operation, contract or
 right was added or checked, and `post_stock`/`post_production` stay false. After review the probe's
@@ -52,6 +54,12 @@ corrected and extended (stopped and closed orders, cancellation in an order's ow
 transfer caps, unmeasured surplus), and every command was rerun once on a new site; the record
 reports that run. A second review corrected one count and added `leftovers` (an order's return
 after a plain transfer back, in its own WIP, and a lot that expired in WIP), run once on that site.
+
+After ADR-0012 was accepted, `valuation` ran once on the same site, as the first step of its
+increment 1: under both backflush bases the finished good is valued from the measured raw-material
+rows as submitted, loss included (RM-V1 12 where the BOM says 10 gave 29.8 per unit, against 27 at
+the BOM share), and a consumption entry after the order completed charges its cost to
+`Stock Adjustment` without changing the finished good's value.
 
 ## ADR-0010 checks and a rejected effect's side effects (8 December 2026)
 
