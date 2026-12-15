@@ -1,7 +1,9 @@
 # Current status and compatibility
 
-Updated: **14 December 2026** (ADR-0012 increment 1, contract `0.7.0-draft`, below, in a draft PR
-stacked on the record's; before it, ADR-0012 checks on a disposable site and its valuation run, no app change. Record PR #11 merged at `2569b87`, post-merge CI run 49232465240
+Updated: **15 December 2026** (at Kevin's request PR #14, the ADR-0012 valuation run, merged at
+`8675dbb` and PR #15, ADR-0012 increment 1, contract `0.7.0-draft`, below, at `20a593c`, with
+Manufacturing PRs #43 and #44; post-merge CI runs 49484474510 and 49484538229 passed: package and
+frappe-site. 14 December 2026: increment 1 built; before it, ADR-0012 checks on a disposable site and its valuation run, no app change. Record PR #11 merged at `2569b87`, post-merge CI run 49232465240
 passed: package and frappe-site; no code change. 13 December 2026: record PR #10 merged at `3936a8a`, post-merge CI run 48154094638
 passed; `lot_date_in_future` and the Operator fencing residual accepted for development; no code
 change. 8 December 2026: ADR-0010 checks and one EN-02 fix, EN-03 increment 1, contract
@@ -36,12 +38,12 @@ or certified by this decision.
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
 | Durable transactional command receipts | Implemented (EN-02, merged in PR #5): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
 | ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`) and increment 2 (contract `0.6.0-draft`: posting and the posted-output read, registered only on test configurations) merged; disabled elsewhere (`post_stock`/`post_production` false) |
-| Material inputs (ADR-0012) | Increment 1 in a draft PR: contract `0.7.0-draft` with the Operator reads of an order's stock entries and of WIP stock, implemented; the material command types and output payload version 2 defined, not executable anywhere |
+| Material inputs (ADR-0012) | Increment 1 merged (PR #15): contract `0.7.0-draft` with the Operator reads of an order's stock entries and of WIP stock, implemented; the material command types and output payload version 2 defined, not executable anywhere |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
 
-## ADR-0012 increment 1: material contract 0.7.0-draft (14 December 2026; draft PR)
+## ADR-0012 increment 1: material contract 0.7.0-draft (14 December 2026; merged in PR #15)
 
 - `GET stock_entries` (an order's submitted and cancelled Stock Entries: neutral kind, amendments,
   rows with out-of-site warehouses withheld, lots from the row's own bundle (a cancelled row's from
