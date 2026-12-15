@@ -689,11 +689,12 @@ def _post(context, intent, explicit_rows=None):
         reject(code or refusal_code(exc, order, intent, batch))
 
     current = _recheck_order(order, intent)
-    if plan is not None:
-        plan.recheck(current)
     header = _check_posted(entry.name, order, intent, batch)
     if plan is not None:
         plan.check_posted(entry.name)
+        # After the posted quantities are checked: an entry that differs from the intent is a
+        # durable refusal, and only a change in what the shares were planned from is retryable.
+        plan.recheck(current, entry.name)
     _check_deadline(intent)
 
     indexed = [(STOCK_ENTRY, entry.name)]

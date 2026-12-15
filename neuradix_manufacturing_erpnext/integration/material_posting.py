@@ -138,7 +138,7 @@ class OutputPostingV2:
         if material.explicit:
 
             def plan(order, output):
-                return ExplicitRows(order, output, material)
+                return ExplicitRows(order, output, material, context.site)
 
         with only_codes(self.codes), op.global_search_off():
             return op._post(context, intent, plan)
@@ -230,6 +230,14 @@ def _is_an_order_wip(warehouse):
 
 def balance(item_code, warehouse, lot):
     """The ERP balance of an item, or of one of its lots, in a warehouse (exact)."""
+    return _balance(item_code, warehouse, lot, None)
+
+
+def _balance(item_code, warehouse, lot, excluded):
+    if excluded is not None:
+        # Without the ledger rows of ``excluded``: a refused submit leaves its own rows in the
+        # transaction until the effect rolls back.
+        return _ledger_balance(item_code, warehouse, lot, excluded)
     if lot is None:
         rows = frappe.db.sql(
             "select CAST(actual_qty AS CHAR) from `tabBin`"
@@ -252,6 +260,39 @@ def balance(item_code, warehouse, lot):
         ) moved
         """,
         {"item": item_code, "warehouse": warehouse, "lot": lot},
+    )
+    return Decimal(rows[0][0])
+
+
+def _ledger_balance(item_code, warehouse, lot, excluded):
+    values = {"item": item_code, "warehouse": warehouse, "lot": lot, "excluded": excluded}
+    if lot is None:
+        rows = frappe.db.sql(
+            """
+            select CAST(coalesce(sum(actual_qty), 0) AS CHAR) from `tabStock Ledger Entry`
+            where item_code = %(item)s and warehouse = %(warehouse)s and is_cancelled = 0
+                and voucher_no != %(excluded)s
+            """,
+            values,
+        )
+        return Decimal(rows[0][0])
+    rows = frappe.db.sql(
+        """
+        select CAST(coalesce(sum(moved.qty), 0) AS CHAR) from (
+            select lot.qty from `tabStock Ledger Entry` ledger
+            join `tabSerial and Batch Entry` lot on lot.parent = ledger.serial_and_batch_bundle
+            where ledger.item_code = %(item)s and ledger.warehouse = %(warehouse)s
+                and ledger.is_cancelled = 0 and lot.batch_no = %(lot)s
+                and ledger.voucher_no != %(excluded)s
+            union all
+            select ledger.actual_qty from `tabStock Ledger Entry` ledger
+            where ledger.item_code = %(item)s and ledger.warehouse = %(warehouse)s
+                and ledger.is_cancelled = 0 and ledger.batch_no = %(lot)s
+                and ifnull(ledger.serial_and_batch_bundle, '') = ''
+                and ledger.voucher_no != %(excluded)s
+        ) moved
+        """,
+        values,
     )
     return Decimal(rows[0][0])
 
@@ -306,6 +347,18 @@ def _check_order_supported(order):
         or order.allow_alternative_item
     ):
         reject("unsupported_order")
+
+
+def _check_order_wip(site, order):
+    """An order whose WIP is the site's return or quarantine warehouse takes no material.
+
+    Production would otherwise draw from (and transfers fill) the stores that returns and expired
+    lots go to.
+    """
+    if order.wip_warehouse in {
+        name for name in (site.return_warehouse, site.quarantine_warehouse) if name
+    }:
+        reject("location_mismatch")
 
 
 def _quantity_limit():
@@ -708,6 +761,7 @@ def _post(context, intent):
     _check_order_supported(order)
     planned = _check_rows(_components(required), intent.rows, MATERIAL_ROW_CODES)
     _check_expiry(intent, planned)
+    _check_order_wip(context.site, order)
     source, target = _locations(context.site, order, intent)
     if intent.command_type == TRANSFER_COMMAND_TYPE:
         _check_transfer_requirement(required, planned)
@@ -768,22 +822,21 @@ def consumption_settings_supported():
     )
 
 
-def bom_share(required_rows, before, total, order_qty, digits):
+def bom_share(required_rows, produced, posted, order_qty, digits):
     """A component's share of one output (exact).
 
-    Σ required × (before + total) ÷ the order quantity, less Σ required × before ÷ the order
-    quantity, each rounded half up to ``digits``: ``before`` is the good and lost quantity the
-    order's submitted outputs already hold. Rounding each output's share on its own would drift
-    over partial outputs (in whole units a share of 0.5 rounds to 1 every time, 0.4 to 0); the
-    cumulative form makes an order's shares add up to the rounded share of its total.
+    Σ required × ``produced`` ÷ the order quantity, rounded half up to ``digits``, less ``posted``,
+    and never below zero: ``produced`` is the good and lost quantity of the order's submitted
+    outputs with this one, and ``posted`` what those outputs already posted of the component.
+    Rounding each output's share on its own would drift over partial outputs (in whole units a
+    share of 0.5 rounds to 1 every time, 0.4 to 0), and so would a share planned from the order's
+    quantities alone once an earlier output is cancelled or posted by version 1 or in the ERP: the
+    order's outputs then add up to the rounded share of its total whatever came before.
     """
     required = sum((Decimal(row.required_qty) for row in required_rows), Decimal(0))
     step = Decimal(1).scaleb(-digits)
-
-    def cumulative(quantity):
-        return (required * quantity / Decimal(order_qty)).quantize(step, rounding=ROUND_HALF_UP)
-
-    return cumulative(before + total) - cumulative(before)
+    target = (required * produced / Decimal(order_qty)).quantize(step, rounding=ROUND_HALF_UP)
+    return max((target - posted).quantize(step, rounding=ROUND_HALF_UP), Decimal(0))
 
 
 def produced_so_far(order):
@@ -791,25 +844,52 @@ def produced_so_far(order):
     return Decimal(order.produced_qty or "0") + Decimal(order.process_loss_qty or "0")
 
 
+def posted_by_outputs(order_name, item_codes, excluded=None):
+    """What the order's submitted Manufacture entries posted of each component (exact).
+
+    Their raw-material rows, as ERPNext's ``get_consumed_qty_by_item`` sums them for a Manufacture
+    entry; consumption-only entries are measured records of their own and do not count.
+    """
+    rows = frappe.db.sql(
+        """
+        select coalesce(nullif(detail.original_item, ''), detail.item_code) as item_code,
+            CAST(sum(detail.transfer_qty) AS CHAR) as quantity
+        from `tabStock Entry` entry
+        join `tabStock Entry Detail` detail
+            on detail.parent = entry.name and detail.parenttype = 'Stock Entry'
+        where entry.work_order = %(order)s and entry.purpose = 'Manufacture'
+            and entry.docstatus = 1 and entry.name != %(excluded)s
+            and ifnull(detail.s_warehouse, '') != '' and detail.is_finished_item = 0
+        group by 1
+        """,
+        {"order": order_name, "excluded": excluded or ""},
+        as_dict=True,
+    )
+    posted = {row.item_code: Decimal(row.quantity) for row in rows}
+    return {item_code: posted.get(item_code, Decimal(0)) for item_code in item_codes}
+
+
 class ExplicitRows:
     """The Manufacture entry's raw-material rows under ``explicit_rows`` (ADR-0012 M3).
 
     Measured components post exactly the consumption rows, from the WIP; every other included
     component posts its BOM share of good plus loss (:func:`bom_share`, cumulative over the order's
-    outputs), under both backflush bases. Checked from plain reads before the lock; the shares are
-    computed again under the lock from the order's quantities as they then stand, applied to the
-    entry before insert, and checked again after submit: if another output changed the order's
-    quantities in between (an entry made directly in the ERP takes no companion lock), the command
-    answers retryable and nothing is recorded.
+    outputs, net of what they already posted), under both backflush bases. Checked from plain
+    reads before the lock; the shares are computed again under the lock from the order as it then
+    stands, applied to the entry before insert, and checked again after submit: if another output
+    changed the order's quantities or postings in between (an entry made directly in the ERP takes
+    no companion lock), the command answers retryable and nothing is recorded.
     """
 
-    def __init__(self, order, intent, material):
+    def __init__(self, order, intent, material, site):
         self.order = order
         self.intent = intent
         self.material = material
+        self.entry = None
         if not consumption_settings_supported():
             reject("consumption_settings_unsupported")
         _check_order_supported(order)
+        _check_order_wip(site, order)
         required = _check_required_items(order, material.required_items_version)
         components = _components(required)
         measured = set(material.measured_items)
@@ -829,25 +909,28 @@ class ExplicitRows:
         _check_stock(self.planned, order.wip_warehouse, "lot_short_in_wip")
         self.components = components
         self.measured = measured
-        self._plan_shares(produced_so_far(order))
+        self.unmeasured = sorted(set(components) - measured)
+        self._plan_shares(produced_so_far(order), self._posted())
 
-    def _plan_shares(self, before):
+    def _posted(self, excluded=None):
+        return posted_by_outputs(self.order.name, self.unmeasured, excluded)
+
+    def _plan_shares(self, before, posted):
         self.before = before
-        self.shares = self._shares(before)
+        self.posted = posted
+        self.shares = self._shares(before + self.intent.total_quantity, posted)
         if not self.planned and not self.shares:
             reject("consumption_not_recorded")
 
-    def _shares(self, before):
+    def _shares(self, produced, posted):
         precision = frappe.get_precision("Stock Entry Detail", "qty")
         limit = _quantity_limit()
         shares = []
-        for item_code in sorted(self.components):
-            if item_code in self.measured:
-                continue
+        for item_code in self.unmeasured:
             rows = self.components[item_code]
             uom = rows[0].stock_uom
             digits = 0 if op._whole_number_unit(uom) else precision
-            share = bom_share(rows, before, self.intent.total_quantity, self.order.qty, digits)
+            share = bom_share(rows, produced, posted[item_code], self.order.qty, digits)
             if share >= limit:
                 reject("precision_exceeded")
             if share > 0:
@@ -876,12 +959,14 @@ class ExplicitRows:
         Called under the companion's lock: the command's READ COMMITTED reads now see every
         output that committed while this one waited, so the shares are planned from them.
         """
+        self.entry = entry
         current = op._order(self.order.name)
         if current is None:
             reject("order_not_found")
         before = produced_so_far(current)
-        if before != self.before:
-            self._plan_shares(before)
+        posted = self._posted()
+        if before != self.before or posted != self.posted:
+            self._plan_shares(before, posted)
         for row in [row for row in entry.items if row.s_warehouse and not row.is_finished_item]:
             entry.remove(row)
         kept = list(entry.items)
@@ -908,16 +993,42 @@ class ExplicitRows:
         """A code for ERPNext's refusal of a measured row, or None for version 1's mapping."""
         if _batch_refused(exc) and _any_expired_now(self.planned):
             return "input_lot_expired"
+        if self._short_measured_row(exc):
+            return "lot_short_in_wip"
         return None
 
-    def recheck(self, current):
+    def _short_measured_row(self, exc):
+        """ERPNext refused negative stock and a consumption row is short in the WIP.
+
+        Read without the refused entry's own ledger rows. A short BOM share stays version 1's
+        ``insufficient_material``; every batch component is measured.
+        """
+        from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import (
+            BatchNegativeStockError,
+        )
+        from erpnext.stock.stock_ledger import NegativeStockError
+
+        if not isinstance(exc, (NegativeStockError, BatchNegativeStockError)):
+            return False
+        excluded = self.entry.name if self.entry is not None and self.entry.name else ""
+        wip = self.order.wip_warehouse
+        return any(
+            _balance(entry.row.item_code, wip, entry.row.lot, excluded) < entry.row.quantity
+            for entry in self.planned
+        )
+
+    def recheck(self, current, entry_name):
         if not consumption_settings_supported():
             reject("consumption_settings_unsupported")
         _check_order_supported(current)
         _check_required_items(current, self.material.required_items_version)
-        # Under the order's row lock, with this entry submitted: the quantities the shares were
-        # planned from must be the order's own, less this output.
-        if produced_so_far(current) - self.intent.total_quantity != self.before:
+        # Under the order's row lock, with this entry submitted: what the shares were planned
+        # from must be the order's own, less this output (every Manufacture submit and cancel
+        # updates the order's row, so none can change them until this transaction ends).
+        if (
+            produced_so_far(current) - self.intent.total_quantity != self.before
+            or self._posted(excluded=entry_name) != self.posted
+        ):
             raise CommandRetryable()
 
     def check_posted(self, entry_name):

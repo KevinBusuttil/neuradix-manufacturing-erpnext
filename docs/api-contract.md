@@ -999,7 +999,9 @@ far below it (`tests/test_material_bounds.py`), and over HTTP with no receipt st
   submitted order. A return's target must be the site's configured return warehouse
   (`order_return`) or quarantine warehouse (`expired_to_quarantine`), set per site on the site
   record (Kevin's decision 2), different from each other, from the WIP and from the WIP of any
-  submitted order (which would hand the material to that order). Anything else is
+  submitted order (which would hand the material to that order). An order whose own WIP is the
+  site's return or quarantine warehouse takes no material at all (no material type and no version
+  2 `explicit_rows` output), so production never draws from those stores. Anything else is
   `location_mismatch`; an unset warehouse refuses its mode.
 - **Quantities.** A transfer is bounded by ERPNext's own pending requirement (required plus the
   extra-transfer percentage, less transferred) under both backflush bases
@@ -1025,23 +1027,32 @@ far below it (`tests/test_material_bounds.py`), and over HTTP with no receipt st
   batch check) to `lot_expired`; the return's status and quantity checks to `order_not_completed`
   and `lot_short_in_wip`; an order closed or stopped meanwhile to its state; an operation not yet
   completed for the For Quantity to `unsupported_order`; frozen, closed or back-dated periods to
-  `period_closed`; anything else to `erp_validation`. A deadlock or a concurrent back-dated entry
-  answers 503 `CommandRetryable` with no receipt.
+  `period_closed`; anything else to `erp_validation`. Under output version 2, negative stock is
+  `lot_short_in_wip` when a consumption row is short in the WIP (read without the refused entry's
+  own ledger rows) and stays `insufficient_material` when only a BOM share is. A deadlock or a
+  concurrent back-dated entry answers 503 `CommandRetryable` with no receipt.
 - **Output version 2.** `explicit_rows` needs the per-BOM check off and not both continuous
   consumption and cost from consumption entries (`consumption_settings_unsupported`), the order
   supported as above, every measured item an included component, each consumption row valid for
   its item (`component_not_measured`, `input_lot_policy_mismatch`, `input_lot_not_found`,
   `input_lot_expired`) and in the WIP (`lot_short_in_wip`), and every batch-tracked component
-  measured (`unmeasured_batch_component`). An unmeasured component's share is cumulative: its BOM
-  share of the good and lost quantity the order holds after this output, less its BOM share of
-  what it held before, each rounded half up at the stored precision (to whole units in a
-  whole-number unit). An order's shares therefore add up to the BOM share of its total and never
-  drift over partial outputs (2/3 Kg a unit posts 0.667, 0.666, 0.667; a third of a whole unit
-  posts 0, 1, 0). A share of 0 is left out; an output with no raw row at all is
-  `consumption_not_recorded`. The shares are planned again under the lock from the order's
-  quantities as they then stand, and checked after submit under the order's row lock: if an entry
-  made directly in the ERP changed them in between, the command answers 503 `CommandRetryable`
-  with no receipt. `as_configured_in_erp` posts exactly as version 1.
+  measured (`unmeasured_batch_component`). An unmeasured component's share is cumulative and net:
+  its BOM share of the good and lost quantity the order holds after this output, rounded half up
+  at the stored precision (to whole units in a whole-number unit), less what the order's
+  submitted Manufacture entries already posted of it from the WIP, and never below zero. Partial
+  outputs therefore add up to the rounded BOM share of the order's total (2/3 Kg a unit posts
+  0.667, 0.666, 0.667; a third of a whole unit posts 0, 1, 0), and so do the outputs left after
+  an earlier one is cancelled and declared again, or after outputs posted by version 1 or in the
+  ERP. Consumption-only entries are measured records of their own and do not reduce a share. A
+  component measured in some of an order's outputs and not in others gets the remainder after what
+  was measured; Manufacturing keeps an order's measured items fixed. A share of 0 is left out; an
+  output with no raw row at all is `consumption_not_recorded`. The shares are planned again under
+  the lock from the order as it then stands, and checked after submit under the order's row lock
+  (every Manufacture submit and cancellation updates that row): if an entry made directly in the
+  ERP changed the order's quantities or postings in between, the command answers 503
+  `CommandRetryable` with no receipt. The posted entry is checked against the intent first, so an
+  entry ERPNext stored with another quantity or loss is a durable `loss_mismatch`, not a retry.
+  `as_configured_in_erp` posts exactly as version 1.
 
 #### What ERPNext v16.61.0 showed (increment 2 evidence)
 
