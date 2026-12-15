@@ -6,7 +6,8 @@ frappe-site. Each merge commit holds its head's tree, and the automated Codex re
 found nothing. Record PR #18 merged at `2351d5c`, post-merge CI run 49593408626 passed;
 record PR #19 at `27c266b`, post-merge CI run 49626866103 passed;
 record PR #20 at `cbac7df`, post-merge CI run 49635673148 passed on a re-run (the first attempt stopped
-before any test when the runner's `packages.microsoft.com` package source returned 403). Increment 2 was built that day: the material operations and output payload
+before any test when the runner's `packages.microsoft.com` package source returned 403);
+record PR #21 at `b361df1`, post-merge CI run 49645515622 passed. Increment 2 was built that day: the material operations and output payload
 version 2 on test configurations only, contract still `0.7.0-draft`. Earlier that day Kevin selected it, the material operations on
 test configurations only: 50 material rows and the 16 KiB canonical UTF-8 payload are enforced
 independently, the 4 KiB result bound kept, and an oversized payload is refused before any receipt
