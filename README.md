@@ -13,7 +13,7 @@ receipts with conflict detection, fencing and outcome discovery (EN-02, wire con
 its first two increments:
 increment 1 specifies it (contract `0.5.0-draft`) and increment 2 implements the posting, the
 Poster role and the posted-output read (contract `0.6.0-draft`), registered only on test
-configurations. ADR-0012's increment 1 (contract `0.7.0-draft`, in a draft PR) adds Operator
+configurations. ADR-0012's increment 1 (contract `0.7.0-draft`, merged) adds Operator
 reads of an order's stock entries and of WIP stock and defines the material command types, which
 no site lists yet. Production sites list no command type; stock posting, production posting and
 maintenance synchronization are declared unavailable. No machine control is implemented.
