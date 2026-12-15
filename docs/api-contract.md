@@ -805,10 +805,13 @@ Manufacturing's ADR-0012 (private Manufacturing repository; accepted for develop
 14 December 2026) decides how measured material inputs are recorded: transfers to the order's WIP
 with explicit rows and lots, explicit raw-material rows on each output's Manufacture entry (option
 A), a consumption-only entry after the last output, and the order's return once ERPNext shows it
-Completed or Closed. Increment 1 is this contract: two reads that are implemented and tested on
-the real site, and command types that are **defined but not executable**. No site lists them in
-`commands.command_types` and submitting one answers 417 `UnsupportedCommandType`; increment 2
-implements them on test configurations only.
+Completed or Closed. Increment 1 defined this contract and implemented its two reads. Increment 2
+(15 December 2026) implements the three material command types and output payload version 2 **on
+test configurations only**: they are registered only where the site configuration sets
+`allow_tests` and `neuradix_enable_material_posting` (version 2 also needs
+`neuradix_enable_output_posting`). Elsewhere no site lists them in `commands.command_types` and
+submitting one answers 417 `UnsupportedCommandType`. `post_stock` and `post_production` stay
+`false` everywhere.
 
 ### Stock entries of an order
 
@@ -901,7 +904,7 @@ they return. Capabilities name the schemas in `commands.stock_entry_page_schema`
   per-BOM check off, and cost from consumption entries off while continuous consumption is on;
   Manufacturing checks them before enabling the measured-rows policy.
 
-### Material command types (defined, not executable)
+### Material command types
 
 Each is sent inside `command_request.v1` with payload schema `<command type>.v1`; the request
 schema binds each type to its payload schema and definition, and each receipt to its typed result
@@ -959,20 +962,115 @@ as CJK (20,822 bytes), and such a request is refused as oversized before any rec
 always fit: Manufacturing must also bound the payload's bytes before it sends. Every material
 result fits the 4 KiB result bound even with 140-character names.
 
-### Operation rules (for increment 2)
+Kevin's increment 2 decision 1 (15 December 2026) keeps both bounds and enforces them
+independently: at most 50 rows (and 50 measured items) and at most 16 KiB of canonical UTF-8
+payload, whichever is reached first, with the 4 KiB result bound. An intent over either bound is
+refused as `InvalidCommand` (417) before a receipt exists or anything is posted; nothing is ever
+truncated or split. Tested at exactly 16,384 bytes (accepted) and 16,385 (refused), with the same
+character count crossing the bound through one 2-byte character, 50 rows over 16 KiB, and 51 rows
+far below it (`tests/test_material_bounds.py`), and over HTTP with no receipt stored.
 
-- The operation fixes each entry's purpose and warehouses itself; the posting role's rights would
-  allow any Stock Entry purpose. A transfer is Material Transfer for Manufacture from
-  `source_location` to the order's WIP, with explicit rows and lots and no For Quantity. The order
-  return is ERPNext's (`make_stock_return_entry`: the same purpose with `is_return`) from the WIP to
-  `target_location`, only after the order is Completed or Closed. Expired lots go from the WIP to
-  `target_location` (the site's quarantine) as a plain Material Transfer naming the order, since
-  ERPNext refuses an expired lot on the order return. The consumption-only entry is Material
-  Consumption for Manufacture from the WIP with a For Quantity of 1 of the order's unit, which
-  ERPNext requires and which has no output meaning.
-- Transfers, returns, consumption and outputs of one order take the same companion lock key as
-  outputs: `plan:<Production Plan>`, else `order:<Work Order>`. Their deadlock behaviour is run in
-  increment 2.
+### Operation rules (increment 2, as built)
+
+- **Who.** Only a principal with the **Poster** role (`posting_access`), authorized for the
+  command's site, may submit a material type or output version 2 (403 otherwise, before any
+  receipt). The rights the posting role needs were measured on a disposable v16.61.0 site
+  (`tools/validation/adr0012/probe.py rights`): Work Order and BOM read, and create, write and
+  submit on Stock Entry and Serial and Batch Bundle. That is the existing Poster role, unchanged.
+- **Order.** In this order: the deadline; the order in the site's scope (`order_not_found`); its
+  state (`order_cancelled`, `order_stopped`; `order_closed`, except for the return, which in both
+  modes needs Completed or Closed, else `order_not_completed`); `order_version`; `required_items_version`;
+  orders the operation does not support (`unsupported_order`: skip transfer, no WIP, transfer
+  against Job Card, semi-finished goods tracking, subcontracting inward, reserved stock, alternative
+  items allowed, since ERPNext would split a backflush over alternatives no row names); the rows
+  against the order's included components; lot expiry; locations; quantities; then the posting
+  rights, the lock, and the post.
+- **Rows.** Each row's item is an included required item (`component_not_required`) at most once
+  per lot (`duplicate_row`), in its stock unit (`unit_mismatch`), within the stored precision and
+  whole-number units (`precision_exceeded`). A batch item needs a lot and an untracked item none
+  (`lot_policy_mismatch`); the lot must be that item's batch with exactly that name
+  (`lot_not_found`). A serial-tracked component is `unsupported_order`.
+- **Expiry.** A transfer, an order return and a consumption entry refuse an expired lot
+  (`lot_expired`); `expired_to_quarantine` takes only expired lots (`lot_not_expired`), checked
+  again after ERPNext posts with each lot's row locked, since ERPNext checks no expiry on a plain
+  transfer.
+- **Locations.** A transfer's source must be a non-group, enabled warehouse of the site's subtree
+  and company, and neither the order's WIP, the site's quarantine warehouse nor the WIP of any
+  submitted order. A return's target must be the site's configured return warehouse
+  (`order_return`) or quarantine warehouse (`expired_to_quarantine`), set per site on the site
+  record (Kevin's decision 2), different from each other, from the WIP and from the WIP of any
+  submitted order (which would hand the material to that order). An order whose own WIP is the
+  site's return or quarantine warehouse takes no material at all (no material type and no version
+  2 `explicit_rows` output), so production never draws from those stores. Anything else is
+  `location_mismatch`; an unset warehouse refuses its mode.
+- **Quantities.** A transfer is bounded by ERPNext's own pending requirement (required plus the
+  extra-transfer percentage, less transferred) under both backflush bases
+  (`transfer_above_requirement`) and by the source's stock (`insufficient_material`). Returns and
+  consumption are bounded by the lot's stock in the WIP (`lot_short_in_wip`); ERPNext also bounds
+  the order return by what the order has left unconsumed.
+- **Entries.** A transfer is Material Transfer for Manufacture from `source_location` to the
+  order's WIP, with explicit rows and lots and no For Quantity. The order return is ERPNext's
+  (`make_stock_return_entry`: the same purpose with `is_return`) from the WIP to the return
+  warehouse. Expired lots go from the WIP to the quarantine warehouse as a plain Material Transfer
+  naming the order. The consumption-only entry is Material Consumption for Manufacture from the
+  WIP with a For Quantity of 1 of the order's unit, which ERPNext requires and which has no output
+  meaning. Rows are posted sorted by item and lot, with the remarks line of the type.
+- **One lock, re-checked.** Transfers, returns, consumption and outputs take the same companion
+  lock key: `plan:<Production Plan>`, else `order:<Work Order>`. After ERPNext posts, the order is
+  re-read under `FOR UPDATE` (state, `order_version`, supported flags, `required_items_version`,
+  and for a transfer its pending requirement again, which ERPNext does not check under the
+  transferred basis), and the posted entry is read back: purpose, return flag, order, For
+  Quantity and the exact multiset of rows and lots. Any difference rolls the whole effect back.
+- **ERPNext's refusals** map to the same codes as the companion's own checks: negative stock to
+  `insufficient_material` (transfer) or `lot_short_in_wip`; an excess transfer to
+  `transfer_above_requirement`; an expired batch (`BatchExpiredError`, or the Stock Entry's own
+  batch check) to `lot_expired`; the return's status and quantity checks to `order_not_completed`
+  and `lot_short_in_wip`; an order closed or stopped meanwhile to its state; an operation not yet
+  completed for the For Quantity to `unsupported_order`; frozen, closed or back-dated periods to
+  `period_closed`; anything else to `erp_validation`. Under output version 2, negative stock is
+  `lot_short_in_wip` when a consumption row is short in the WIP (read without the refused entry's
+  own ledger rows) and stays `insufficient_material` when only a BOM share is. A deadlock or a
+  concurrent back-dated entry answers 503 `CommandRetryable` with no receipt.
+- **Output version 2.** `explicit_rows` needs the per-BOM check off and not both continuous
+  consumption and cost from consumption entries (`consumption_settings_unsupported`), the order
+  supported as above, every measured item an included component, each consumption row valid for
+  its item (`component_not_measured`, `input_lot_policy_mismatch`, `input_lot_not_found`,
+  `input_lot_expired`) and in the WIP (`lot_short_in_wip`), and every batch-tracked component
+  measured (`unmeasured_batch_component`). An unmeasured component's share is cumulative and net:
+  its BOM share of the good and lost quantity the order holds after this output, rounded half up
+  at the stored precision (to whole units in a whole-number unit), less what the order's
+  submitted Manufacture entries already posted of it from the WIP, and never below zero. Partial
+  outputs therefore add up to the rounded BOM share of the order's total (2/3 Kg a unit posts
+  0.667, 0.666, 0.667; a third of a whole unit posts 0, 1, 0), and so do the outputs left after
+  an earlier one is cancelled and declared again, or after outputs posted by version 1 or in the
+  ERP. Consumption-only entries are measured records of their own and do not reduce a share. A
+  component measured in some of an order's outputs and not in others gets the remainder after what
+  was measured; Manufacturing keeps an order's measured items fixed. A share of 0 is left out; an
+  output with no raw row at all is `consumption_not_recorded`. The shares are planned again under
+  the lock from the order as it then stands, and checked after submit under the order's row lock
+  (every Manufacture submit and cancellation updates that row): if an entry made directly in the
+  ERP changed the order's quantities or postings in between, the command answers 503
+  `CommandRetryable` with no receipt. The posted entry is checked against the intent first, so an
+  entry ERPNext stored with another quantity or loss is a durable `loss_mismatch`, not a retry.
+  `as_configured_in_erp` posts exactly as version 1.
+
+#### What ERPNext v16.61.0 showed (increment 2 evidence)
+
+- Measured rows replace ERPNext's backflush, so each measured kilogram leaves the WIP once; a
+  cancelled output or transfer reverses exactly and a new command posts again.
+- ERPNext checks batch expiry on every Stock Entry except a Material Issue and a plain Material
+  Transfer. A consumption entry and an order return of an expired lot are refused by ERPNext as
+  well as by the companion; the quarantine move is not, which is why it is a plain transfer.
+- Late consumption after the order's last output is expensed (stock to the stock adjustment
+  account), not capitalised into the finished goods, and ERPNext refuses to cancel it once the
+  order is Completed. On an order with operations ERPNext refuses a consumption entry whose For
+  Quantity exceeds the completed operations (`unsupported_order`).
+- A quarantine move does not reduce what ERPNext lets the order return.
+- In a WIP shared by orders that take different locks, the companion checks the warehouse's
+  stock of the lot, not each order's entitlement: one order may consume a lot another order
+  received. In the concurrent run of two such consumptions only one posted and the lot never went
+  negative. Per-order, item and lot entitlement is Manufacturing's, at intake, in ADR-0012
+  increment 3.
 
 ### Decisions recorded with the contract (14 December 2026)
 
@@ -988,10 +1086,9 @@ result fits the 4 KiB result bound even with 140-character names.
 ## Not implemented
 
 Outside test configurations no method creates, submits, cancels or posts any stock, production
-or accounting document: `record_production_output` and the synthetic test operation are
-registered only where the site configuration enables them for tests, and the material command
-types are not registered anywhere (increment 2). No method cancels or amends
-a posted entry. Stock posting, production posting and maintenance synchronization remain `false`
+or accounting document: `record_production_output`, the material command types, output payload
+version 2 and the synthetic test operation are registered only where the site configuration
+enables them for tests. No method cancels or amends a posted entry. Stock posting, production posting and maintenance synchronization remain `false`
 in capabilities.
 
 No PLC or robot credentials, control methods or direct actuator calls belong in this app.

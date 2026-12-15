@@ -30,6 +30,39 @@ class NeuradixManufacturingSite(Document):
                 )
             )
         self.validate_no_overlap(root)
+        self.validate_material_locations(root)
+
+    def validate_material_locations(self, root):
+        """The return and quarantine warehouses (ADR-0012): optional, distinct, in the subtree.
+
+        Each must be a non-group warehouse of the site's Company inside the root's subtree. The
+        material operations check them again at posting, since warehouses can be re-parented.
+        """
+        fields = (
+            ("return_warehouse", _("Return Warehouse")),
+            ("quarantine_warehouse", _("Quarantine Warehouse")),
+        )
+        for field, label in fields:
+            name = self.get(field)
+            if not name:
+                continue
+            warehouse = frappe.db.get_value(
+                "Warehouse", name, ["name", "company", "is_group", "lft", "rgt"], as_dict=True
+            )
+            if (
+                not warehouse
+                or warehouse.name != name
+                or warehouse.company != self.company
+                or warehouse.is_group
+                or not (root.lft <= warehouse.lft and warehouse.rgt <= root.rgt)
+            ):
+                frappe.throw(
+                    _("{0} must be a non-group warehouse inside {1}.").format(
+                        label, self.root_warehouse
+                    )
+                )
+        if self.return_warehouse and self.return_warehouse == self.quarantine_warehouse:
+            frappe.throw(_("Return Warehouse and Quarantine Warehouse must differ."))
 
     def validate_no_overlap(self, root):
         """Two sites of one Company may not share warehouses, so membership stays unambiguous."""

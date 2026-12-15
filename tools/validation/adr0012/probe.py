@@ -3,7 +3,7 @@
 Run from the bench's sites directory as the bench user (run.sh does this):
     ../env/bin/python <path>/probe.py <site> <command>
 Commands: setup; transfer; measured; consumption; returns; returns_closed; close; batches;
-cancel; reads; unanchored; sweep; leftovers; valuation.
+cancel; reads; unanchored; sweep; leftovers; valuation; rights.
 Prints one JSON object per line. Synthetic data only; never run it against a real site: it
 creates a company, items and stock, and changes Stock and Manufacturing Settings. It refuses to
 run unless the site's own ``site_config.json`` sets ``adr0012_probe_disposable`` (``bench --site
@@ -1302,6 +1302,296 @@ def valuation():
     frappe.db.commit()
 
 
+# ------------------------------------------------------------------------------------ rights
+
+RIGHTS_ROLE = "Probe Material Poster"
+RIGHTS_USER = "material-poster@example.invalid"
+# The companion's Poster role as installed (setup/install.py POSTER_RIGHTS).
+POSTER_RIGHTS = {
+    "Work Order": ("read",),
+    "BOM": ("read",),
+    "Stock Entry": ("create", "write", "submit"),
+    "Serial and Batch Bundle": ("create", "write", "submit"),
+}
+
+
+def side_warehouse(name):
+    """A synthetic warehouse beside the stores, such as a return or quarantine location."""
+    full = f"{name} - {ABBR}"
+    if not frappe.db.exists("Warehouse", full):
+        frappe.get_doc(
+            {
+                "doctype": "Warehouse",
+                "warehouse_name": name,
+                "company": COMPANY,
+                "parent_warehouse": frappe.db.get_value("Warehouse", STORES, "parent_warehouse"),
+            }
+        ).insert()
+    return full
+
+
+def rights():
+    """The rights each material posting needs, for a user with one role and no desk access.
+
+    Each operation starts from a role with no rights; rights are added one at a time as each
+    refusal names them, as ADR-0010's ``perms`` did for the Manufacture entry. Administrator
+    prepares orders and stock and commits; every attempt by the user is rolled back. Then every
+    operation runs once more with exactly the companion's Poster rights.
+    """
+    import frappe.permissions as fp
+    from erpnext.manufacturing.doctype.work_order.work_order import (
+        close_work_order,
+        make_stock_entry,
+        make_stock_return_entry,
+    )
+    from frappe.permissions import add_permission, update_permission_property
+    from frappe.utils import add_days, nowdate
+
+    if not frappe.db.exists("Role", RIGHTS_ROLE):
+        frappe.get_doc({"doctype": "Role", "role_name": RIGHTS_ROLE, "desk_access": 0}).insert()
+    if not frappe.db.exists("User", RIGHTS_USER):
+        u = frappe.get_doc(
+            {
+                "doctype": "User",
+                "email": RIGHTS_USER,
+                "first_name": "Material",
+                "send_welcome_email": 0,
+                "user_type": "System User",
+            }
+        )
+        u.append("roles", {"role": RIGHTS_ROLE})
+        u.insert(ignore_permissions=True)
+    returns_wh, quarantine_wh = side_warehouse("Returns probe"), side_warehouse("Quarantine probe")
+    set_mfg(backflush_raw_materials_based_on="BOM", material_consumption=1)
+
+    def batch_row(qty, batch, frm, to=None):
+        return {
+            "item_code": "RM-B",
+            "qty": qty,
+            "s_warehouse": frm,
+            "t_warehouse": to,
+            "use_serial_batch_fields": 1,
+            "batch_no": batch,
+        }
+
+    def admin_entry(purpose, wo, items, **header):
+        se = frappe.get_doc(
+            {
+                "doctype": "Stock Entry",
+                "company": COMPANY,
+                "stock_entry_type": purpose,
+                "work_order": wo,
+                **header,
+                "items": items,
+            }
+        )
+        se.insert()
+        se.submit()
+        return se
+
+    # Administrator's preparation, committed before any attempt.
+    wo_plain = make_wo("FG-PLAIN", 10, wip_warehouse=new_wip())
+    wo_tr = make_wo("FG-B", 10, wip_warehouse=new_wip())
+    wo_mfg = make_wo("FG-B", 10, wip_warehouse=new_wip())
+    wip_mfg = frappe.db.get_value("Work Order", wo_mfg, "wip_warehouse")
+    admin_entry(
+        "Material Transfer for Manufacture",
+        wo_mfg,
+        [batch_row(20, "RMB-NEW", STORES, wip_mfg)],
+        fg_completed_qty=0,
+    )
+    wo_ret = make_wo("FG-B", 10, wip_warehouse=new_wip())
+    wip_ret = frappe.db.get_value("Work Order", wo_ret, "wip_warehouse")
+    admin_entry(
+        "Material Transfer for Manufacture",
+        wo_ret,
+        [batch_row(20, "RMB-NEW", STORES, wip_ret)],
+        fg_completed_qty=0,
+    )
+    m = frappe.get_doc(make_stock_entry(wo_ret, "Manufacture", 6))
+    for r in m.items:
+        if r.item_code == "RM-B":
+            r.update({"qty": 11, "use_serial_batch_fields": 1, "batch_no": "RMB-NEW"})
+            r.serial_and_batch_bundle = None
+    m.insert()
+    m.submit()
+    close_work_order(wo_ret, "Closed")
+    wo_exp = make_wo("FG-B", 10, wip_warehouse=new_wip())
+    wip_exp = frappe.db.get_value("Work Order", wo_exp, "wip_warehouse")
+    code = f"RMB-RIGHTS-{frappe.db.count('Batch', {'batch_id': ['like', 'RMB-RIGHTS-%']}) + 1}"
+    frappe.get_doc(
+        {
+            "doctype": "Batch",
+            "batch_id": code,
+            "item": "RM-B",
+            "manufacturing_date": add_days(nowdate(), -20),
+            "expiry_date": add_days(nowdate(), 10),
+        }
+    ).insert()
+    admin_entry("Material Receipt", None, [{**batch_row(10, code, None, STORES), "basic_rate": 10}])
+    admin_entry(
+        "Material Transfer for Manufacture",
+        wo_exp,
+        [batch_row(6, code, STORES, wip_exp)],
+        fg_completed_qty=0,
+    )
+    frappe.db.set_value("Batch", code, "expiry_date", add_days(nowdate(), -1))
+    frappe.db.commit()
+
+    def transfer_plain():
+        target = frappe.db.get_value("Work Order", wo_plain, "wip_warehouse")
+        se = frappe.get_doc(
+            {
+                "doctype": "Stock Entry",
+                "company": COMPANY,
+                "work_order": wo_plain,
+                "stock_entry_type": "Material Transfer for Manufacture",
+                "fg_completed_qty": 0,
+                "items": [
+                    {"item_code": c, "qty": q, "s_warehouse": STORES, "t_warehouse": target}
+                    for c, q in (("RM-1", 9.5), ("RM-2", 4))
+                ],
+            }
+        )
+        se.insert()
+        se.submit()
+        return se
+
+    def transfer_lot():
+        target = frappe.db.get_value("Work Order", wo_tr, "wip_warehouse")
+        se = frappe.get_doc(
+            {
+                "doctype": "Stock Entry",
+                "company": COMPANY,
+                "work_order": wo_tr,
+                "stock_entry_type": "Material Transfer for Manufacture",
+                "fg_completed_qty": 0,
+                "items": [batch_row(5, "RMB-NEW", STORES, target)],
+            }
+        )
+        se.insert()
+        se.submit()
+        return se
+
+    def manufacture_measured():
+        se = frappe.get_doc(make_stock_entry(wo_mfg, "Manufacture", 2))
+        for r in se.items:
+            if r.item_code == "RM-B":
+                r.update({"qty": 4.2, "use_serial_batch_fields": 1, "batch_no": "RMB-NEW"})
+                r.serial_and_batch_bundle = None
+        se.insert()
+        se.submit()
+        return se
+
+    def consumption_lot():
+        se = frappe.get_doc(make_stock_entry(wo_mfg, "Material Consumption for Manufacture", 1))
+        se.items = []
+        se.append("items", batch_row(0.7, "RMB-NEW", wip_mfg))
+        se.insert()
+        se.submit()
+        return se
+
+    def order_return():
+        se = make_stock_return_entry(wo_ret)
+        for r in se.items:
+            r.update(
+                {
+                    "qty": 3,
+                    "t_warehouse": returns_wh,
+                    "use_serial_batch_fields": 1,
+                    "batch_no": "RMB-NEW",
+                }
+            )
+            r.serial_and_batch_bundle = None
+        se.insert()
+        se.submit()
+        return se
+
+    def expired_to_quarantine():
+        return admin_entry(
+            "Material Transfer", wo_exp, [batch_row(6, code, wip_exp, quarantine_wh)]
+        )
+
+    operations = {
+        "transfer, no lot": transfer_plain,
+        "transfer, lot": transfer_lot,
+        "manufacture, measured lot row": manufacture_measured,
+        "consumption-only, lot": consumption_lot,
+        "order return after Closed, lot": order_return,
+        "expired lot to quarantine": expired_to_quarantine,
+    }
+
+    def recording(orig):
+        def wrapped(doctype, ptype="read", *a, **k):
+            name = doctype if isinstance(doctype, str) else getattr(doctype, "doctype", doctype)
+            try:
+                ok = orig(doctype, ptype, *a, **k)
+            except frappe.PermissionError:
+                frappe.local.probe_last = (name, ptype)
+                raise
+            if not ok:
+                frappe.local.probe_last = (name, ptype)
+            return ok
+
+        return wrapped
+
+    fp.has_permission = recording(fp.has_permission)
+    frappe.has_permission = recording(frappe.has_permission)
+
+    def reset_role():
+        for name in frappe.get_all("Custom DocPerm", {"role": RIGHTS_ROLE}, pluck="name"):
+            frappe.delete_doc("Custom DocPerm", name, ignore_permissions=True, force=True)
+        frappe.clear_cache()
+        frappe.db.commit()
+
+    def grant(doctype, ptype):
+        add_permission(doctype, RIGHTS_ROLE, 0)
+        update_permission_property(doctype, RIGHTS_ROLE, 0, ptype, 1)
+        frappe.clear_cache(doctype=doctype)
+        frappe.db.commit()
+
+    def as_user(fn):
+        frappe.local.probe_last = None
+        frappe.set_user(RIGHTS_USER)
+        try:
+            se = fn()
+            return {"ok": se.name, "purpose": se.purpose, "is_return": se.is_return}
+        except frappe.PermissionError as e:
+            return {"denied": err(e), "missing": frappe.local.probe_last}
+        except Exception as e:
+            return {"error": err(e), "trace": traceback.format_exc()[-800:]}
+        finally:
+            frappe.set_user("Administrator")
+            frappe.db.rollback()
+
+    union = {}
+    for label, fn in operations.items():
+        reset_role()
+        granted = []
+        for i in range(16):
+            res = as_user(fn)
+            out(operation=label, attempt=i, result=res)
+            if "ok" in res or not res.get("missing"):
+                break
+            grant(*res["missing"])
+            granted.append(res["missing"])
+        out(operation=label, minimal_rights=granted, posted="ok" in res)
+        for doctype, ptype in granted:
+            union.setdefault(doctype, set()).add(ptype)
+    out(union_of_minimal_rights={k: sorted(v) for k, v in sorted(union.items())})
+    reset_role()
+    for doctype, ptypes in POSTER_RIGHTS.items():
+        for ptype in ptypes:
+            grant(doctype, ptype)
+    for label, fn in operations.items():
+        out(operation=label, with_poster_rights=as_user(fn))
+    beyond = {k: sorted(v - set(POSTER_RIGHTS.get(k, ()))) for k, v in union.items()}
+    out(minimal_beyond_poster_rights={k: v for k, v in beyond.items() if v})
+    reset_role()
+    set_mfg(material_consumption=0)
+    frappe.db.commit()
+
+
 def make_consumption(wo):
     from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
 
@@ -1328,6 +1618,7 @@ COMMANDS = {
     "sweep": sweep,
     "leftovers": leftovers,
     "valuation": valuation,
+    "rights": rights,
 }
 
 if __name__ == "__main__":

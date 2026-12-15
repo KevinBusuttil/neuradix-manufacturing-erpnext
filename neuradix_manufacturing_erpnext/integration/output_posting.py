@@ -82,7 +82,8 @@ ORDER_COLUMNS = """
     CAST(qty AS CHAR) AS qty, wip_warehouse, fg_warehouse, source_warehouse, scrap_warehouse,
     use_multi_level_bom, skip_transfer, transfer_material_against, has_serial_no, has_batch_no,
     creation, from_wip_warehouse, track_semi_finished_goods, production_plan,
-    subcontracting_inward_order
+    subcontracting_inward_order, reserve_stock, allow_alternative_item,
+    CAST(produced_qty AS CHAR) AS produced_qty, CAST(process_loss_qty AS CHAR) AS process_loss_qty
 """
 
 
@@ -475,6 +476,7 @@ def _recheck_order(order, intent):
     _check_supported(current, item)
     if bool(item.has_batch_no) != bool(current.has_batch_no):
         reject("lot_policy_mismatch")
+    return current
 
 
 # ERPNext refusals ---------------------------------------------------------------------------
@@ -533,12 +535,13 @@ PLAIN_REFUSALS = {
 }
 
 
-def raising_check(exc):
-    """The ``PLAIN_REFUSALS`` label of the ERPNext function that raised ``exc``, or None.
+def raising_check(exc, refusals=None):
+    """The label in ``refusals`` (``PLAIN_REFUSALS``) of the ERPNext function that raised ``exc``.
 
     That is the innermost frame once Frappe's message helpers (``frappe.throw``, ``msgprint``) are
     left out: the function that called ``frappe.throw`` or raised itself. A mapped function whose
-    callee raised (``lock_plan_row`` inside ``validate_qty_against_transferred_qty``) gets none.
+    callee raised (``lock_plan_row`` inside ``validate_qty_against_transferred_qty``) gets none, and
+    so does any other function (None).
     """
     frames = []
     tb = exc.__traceback__
@@ -551,7 +554,7 @@ def raising_check(exc):
         return None
     raiser = frames[-1]
     path = raiser.co_filename.replace("\\", "/")
-    for (suffix, function), label in PLAIN_REFUSALS.items():
+    for (suffix, function), label in (PLAIN_REFUSALS if refusals is None else refusals).items():
         if raiser.co_name == function and path.endswith(suffix):
             return label
     return None
@@ -645,7 +648,8 @@ def refusal_code(exc, order, intent, batch):
 # The effect ---------------------------------------------------------------------------------
 
 
-def _post(context, intent):
+def _post(context, intent, explicit_rows=None):
+    """Post one output intent; ``explicit_rows(order, intent)`` plans version 2's measured rows."""
     _check_deadline(intent)
     order = _check_scope(context.site, intent)
     _check_status(order)
@@ -658,6 +662,8 @@ def _post(context, intent):
     _check_location(order, intent)
     _check_lot_policy(order, item, intent)
     batch = _check_batch(order, item, intent)
+    # Version 2 under explicit_rows: its own checks, from plain reads like those above.
+    plan = explicit_rows(order, intent) if explicit_rows is not None else None
 
     _require_posting_rights()
     take_posting_lock(order)
@@ -669,6 +675,8 @@ def _post(context, intent):
     try:
         # make_stock_entry itself refuses too (operations not completed, for example).
         entry = _build_entry(context, order, intent, batch)
+        if plan is not None:
+            plan.apply(entry)
         entry.insert()
         entry.submit()
     except frappe.TimestampMismatchError as exc:
@@ -677,10 +685,16 @@ def _post(context, intent):
     except frappe.ValidationError as exc:
         if _backdated_by_a_concurrent_entry(exc, entry):
             raise CommandRetryable() from exc
-        reject(refusal_code(exc, order, intent, batch))
+        code = plan.refusal(exc) if plan is not None else None
+        reject(code or refusal_code(exc, order, intent, batch))
 
-    _recheck_order(order, intent)
+    current = _recheck_order(order, intent)
     header = _check_posted(entry.name, order, intent, batch)
+    if plan is not None:
+        plan.check_posted(entry.name)
+        # After the posted quantities are checked: an entry that differs from the intent is a
+        # durable refusal, and only a change in what the shares were planned from is retryable.
+        plan.recheck(current, entry.name)
     _check_deadline(intent)
 
     indexed = [(STOCK_ENTRY, entry.name)]

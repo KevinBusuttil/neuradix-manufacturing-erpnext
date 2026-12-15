@@ -28,6 +28,11 @@ LOT_SHELF_LIFE_DAYS = 30
 # Material reads (ADR-0012): a finished item whose BOM has an untracked and a batch component.
 MATERIAL_FG_ITEM = "NX-TEST-FG-MAT"
 RM_LOT_ITEM = "NX-TEST-RM-LOT"
+# Output version 2's BOM shares: a BOM made for 3 units, so a unit's share is a third, with a
+# component counted in a whole-number unit.
+WHOLE_UOM = "NX Whole Unit"
+RM_WHOLE_ITEM = "NX-TEST-RM-WHOLE"
+THIRDS_FG_ITEM = "NX-TEST-FG-THIRDS"
 OPERATION = "NX Test Blending"
 WORKSTATION = "NX Test Blender"
 
@@ -97,6 +102,11 @@ FIXTURE_USERS = (
 
 WIP = "WIP"
 FG = "FG"
+# Material operations (ADR-0012 increment 2): synthetic warehouses inside NXT-A1's subtree. The
+# return and quarantine warehouses are the site's configured locations; none is a customer's.
+STORES = "Stores"
+RETURNS = "Returns"
+QUARANTINE = "Quarantine"
 
 
 def site_warehouse(site_id, kind):
@@ -179,17 +189,59 @@ def ensure_material_fixtures():
     ensure_item(RM_LOT_ITEM, "NX Test Batch Powder", batch=True)
     ensure_item(MATERIAL_FG_ITEM, "NX Test Measured Blend")
     ensure_bom(ALPHA, [(RM_ITEM, "2"), (RM_LOT_ITEM, "1")], item=MATERIAL_FG_ITEM)
+    ensure_uom(WHOLE_UOM, whole=True)
+    ensure_item(RM_WHOLE_ITEM, "NX Test Counted Part", uom=WHOLE_UOM)
+    ensure_item(THIRDS_FG_ITEM, "NX Test Thirds Blend")
+    ensure_bom(
+        ALPHA,
+        [(RM_ITEM, "2"), (RM_LOT_ITEM, "3"), (RM_WHOLE_ITEM, "1", WHOLE_UOM)],
+        item=THIRDS_FG_ITEM,
+        quantity=3,
+    )
     frappe.db.commit()
 
 
-def receive_lot(company, item_code, qty, code):
-    """A new batch ``code`` of ``item_code`` made today, received into the company's Stores."""
+def ensure_material_posting_fixtures(stock="100000"):
+    """The material fixtures plus NXT-A1's store, return and quarantine warehouses; commits.
+
+    The site's return and quarantine locations are configured on the site record (Kevin's
+    increment 2 decision 2: per site, synthetic for tests). Untracked raw material is kept in the
+    site's store, which lies inside the site's subtree as a transfer source must.
+    """
+    ensure_material_fixtures()
+    company, plant = SITES[SITE_A1]
+    root = company.warehouse(plant)
+    for kind in (STORES, RETURNS, QUARANTINE):
+        ensure_warehouse(company, f"{plant} {kind}", root)
+    ensure_site_locations(
+        SITE_A1, site_warehouse(SITE_A1, RETURNS), site_warehouse(SITE_A1, QUARANTINE)
+    )
+    for item_code in (RM_ITEM, RM_ITEM_2, RM_WHOLE_ITEM):
+        ensure_stock(company, item_code, stock, warehouse=site_warehouse(SITE_A1, STORES))
+    frappe.db.commit()
+
+
+def ensure_site_locations(site_id, return_warehouse, quarantine_warehouse):
+    site = frappe.get_doc(SITE_DOCTYPE, site_id)
+    if (site.return_warehouse, site.quarantine_warehouse) != (
+        return_warehouse,
+        quarantine_warehouse,
+    ):
+        site.return_warehouse = return_warehouse
+        site.quarantine_warehouse = quarantine_warehouse
+        site.save()
+
+
+def receive_lot(company, item_code, qty, code, warehouse=None, expiry_date=None):
+    """A new batch ``code`` of ``item_code`` made today, received into ``warehouse`` (default:
+    the company's Stores)."""
     frappe.get_doc(
         {
             "doctype": "Batch",
             "batch_id": code,
             "item": item_code,
             "manufacturing_date": now_datetime().date(),
+            **({"expiry_date": expiry_date} if expiry_date else {}),
         }
     ).insert()
     entry = frappe.get_doc(
@@ -202,7 +254,7 @@ def receive_lot(company, item_code, qty, code):
                 {
                     "item_code": item_code,
                     "qty": flt(qty),
-                    "t_warehouse": company.warehouse("Stores"),
+                    "t_warehouse": warehouse or company.warehouse("Stores"),
                     "basic_rate": 10,
                     "uom": UOM,
                     "conversion_factor": 1,
@@ -248,9 +300,9 @@ def stock_entry(company, purpose, rows, work_order=None, **header):
     return entry
 
 
-def ensure_stock(company, item_code, minimum):
-    """At least ``minimum`` of ``item_code`` in the company's Stores (a Material Receipt)."""
-    warehouse = company.warehouse("Stores")
+def ensure_stock(company, item_code, minimum, warehouse=None):
+    """At least ``minimum`` of ``item_code`` in ``warehouse`` (default: the company's Stores)."""
+    warehouse = warehouse or company.warehouse("Stores")
     current = flt(
         frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty")
     )
@@ -268,7 +320,7 @@ def ensure_stock(company, item_code, minimum):
                     "qty": flt(minimum) - current,
                     "t_warehouse": warehouse,
                     "basic_rate": 10,
-                    "uom": UOM,
+                    "uom": frappe.db.get_value("Item", item_code, "stock_uom") or UOM,
                     "conversion_factor": 1,
                 }
             ],
@@ -278,11 +330,13 @@ def ensure_stock(company, item_code, minimum):
     entry.submit()
 
 
-def ensure_uom(name):
+def ensure_uom(name, whole=False):
     if not frappe.db.exists("UOM", name):
-        frappe.get_doc({"doctype": "UOM", "uom_name": name, "must_be_whole_number": 0}).insert()
+        frappe.get_doc(
+            {"doctype": "UOM", "uom_name": name, "must_be_whole_number": int(whole)}
+        ).insert()
     else:
-        frappe.db.set_value("UOM", name, "must_be_whole_number", 0)
+        frappe.db.set_value("UOM", name, "must_be_whole_number", int(whole))
 
 
 def ensure_company(company):
@@ -330,7 +384,7 @@ def ensure_site(site_id, company, root):
     ).insert()
 
 
-def ensure_item(code, item_name, batch=False):
+def ensure_item(code, item_name, batch=False, uom=UOM):
     if frappe.db.exists("Item", code):
         return
     group = "Products" if frappe.db.exists("Item Group", "Products") else "All Item Groups"
@@ -339,7 +393,7 @@ def ensure_item(code, item_name, batch=False):
         "item_code": code,
         "item_name": item_name,
         "item_group": group,
-        "stock_uom": UOM,
+        "stock_uom": uom,
         "is_stock_item": 1,
         "include_item_in_manufacturing": 1,
         "valuation_rate": 10,
@@ -374,7 +428,10 @@ def boms(company, item=FG_ITEM):
     )
 
 
-def ensure_bom(company, materials, index=1, default=True, with_operation=False, item=FG_ITEM):
+def ensure_bom(
+    company, materials, index=1, default=True, with_operation=False, item=FG_ITEM, quantity=1
+):
+    """A submitted BOM of ``quantity`` units; ``materials`` are (item, qty) or (item, qty, uom)."""
     existing = boms(company, item)
     if len(existing) >= index:
         return existing[index - 1]
@@ -384,15 +441,18 @@ def ensure_bom(company, materials, index=1, default=True, with_operation=False, 
             "item": item,
             "company": company.name,
             "currency": "USD",
-            "quantity": 1,
+            "quantity": quantity,
             "is_active": 1,
             "is_default": int(default),
             "with_operations": int(with_operation),
             "rm_cost_as_per": "Valuation Rate",
         }
     )
-    for item_code, qty in materials:
-        bom.append("items", {"item_code": item_code, "qty": flt(qty), "uom": UOM, "rate": 10})
+    for item_code, qty, *uom in materials:
+        bom.append(
+            "items",
+            {"item_code": item_code, "qty": flt(qty), "uom": uom[0] if uom else UOM, "rate": 10},
+        )
     if with_operation:
         bom.append(
             "operations",
@@ -471,8 +531,10 @@ def make_work_order(
     return wo
 
 
-def make_plan_orders(site_id, planned="10", quantities=("6", "4"), bom_index=1, **order_extra):
-    """A submitted Production Plan with one row for the test item and submitted orders on it."""
+def make_plan_orders(
+    site_id, planned="10", quantities=("6", "4"), bom_index=1, item=FG_ITEM, **order_extra
+):
+    """A submitted Production Plan with one row for ``item`` and submitted orders on it."""
     company, _plant = SITES[site_id]
     plan = frappe.get_doc(
         {
@@ -485,8 +547,8 @@ def make_plan_orders(site_id, planned="10", quantities=("6", "4"), bom_index=1, 
     plan.append(
         "po_items",
         {
-            "item_code": FG_ITEM,
-            "bom_no": boms(company)[bom_index - 1],
+            "item_code": item,
+            "bom_no": boms(company, item)[bom_index - 1],
             "planned_qty": flt(planned),
             "warehouse": site_warehouse(site_id, FG),
             "planned_start_date": now_datetime(),
@@ -501,6 +563,7 @@ def make_plan_orders(site_id, planned="10", quantities=("6", "4"), bom_index=1, 
             site_id,
             qty=qty,
             bom_index=bom_index,
+            item=item,
             production_plan=plan.name,
             production_plan_item=row,
             **order_extra,

@@ -95,7 +95,7 @@ OUTPUT_V2_REJECTION_CODES = sorted(
         "unmeasured_batch_component",
     ]
 )
-# Material command types (ADR-0012): defined, not executable before increment 2.
+# Material command types (ADR-0012): executable from increment 2 on test configurations only.
 TRANSFER_COMMAND_TYPE = "neuradix.erpnext.transfer_material_to_wip"
 RETURN_COMMAND_TYPE = "neuradix.erpnext.return_material_from_wip"
 CONSUMPTION_COMMAND_TYPE = "neuradix.erpnext.record_material_consumption"
@@ -1010,8 +1010,8 @@ def capabilities():
                     "posting_access": {
                         "type": "boolean",
                         "description": "The principal holds the Poster role (EN-03): it may "
-                        "submit neuradix.erpnext.record_production_output where that command type "
-                        "is listed.",
+                        "submit neuradix.erpnext.record_production_output and the material command "
+                        "types (ADR-0012) where they are listed.",
                     },
                 }
             )

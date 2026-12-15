@@ -64,8 +64,8 @@ OUTPUT_REJECTION_CODES = (
     "unsupported_order",
 )
 # The output command's second payload version (ADR-0012 M3, contract 0.7.0-draft): the
-# measured-rows material policy. Defined, not executable: listed in no command_types until
-# increment 2. Version 1 stays as it is.
+# measured-rows material policy. Executable from increment 2 on test configurations only, where
+# both OUTPUT_POSTING_CONFIG and MATERIAL_POSTING_CONFIG hold. Version 1 stays as it is.
 OUTPUT_PAYLOAD_SCHEMA_V2 = "neuradix.erpnext.record_production_output.v2"
 OUTPUT_V2_REJECTION_CODES = tuple(
     sorted(
@@ -85,8 +85,8 @@ OUTPUT_V2_REJECTION_CODES = tuple(
         )
     )
 )
-# Material command types (ADR-0012 M5, M7, M4; contract 0.7.0-draft). Defined, not executable:
-# listed in no command_types until increment 2 registers them on test configurations.
+# Material command types (ADR-0012 M5, M7, M4; contract 0.7.0-draft). Executable from increment 2
+# on test configurations only (MATERIAL_POSTING_CONFIG).
 TRANSFER_COMMAND_TYPE = "neuradix.erpnext.transfer_material_to_wip"
 RETURN_COMMAND_TYPE = "neuradix.erpnext.return_material_from_wip"
 CONSUMPTION_COMMAND_TYPE = "neuradix.erpnext.record_material_consumption"
@@ -188,6 +188,9 @@ SYNTHETIC_COMMANDS_CONFIG = ("allow_tests", "neuradix_enable_synthetic_commands"
 # (EN-03 increment 2: test configurations only; production posting waits for Kevin's go-ahead and
 # the capability gate, and ``operations.post_production`` stays false).
 OUTPUT_POSTING_CONFIG = ("allow_tests", "neuradix_enable_output_posting")
+# The same for the material operations (ADR-0012 increment 2: test configurations only). Output
+# payload version 2 needs this and OUTPUT_POSTING_CONFIG.
+MATERIAL_POSTING_CONFIG = ("allow_tests", "neuradix_enable_material_posting")
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 200

@@ -28,6 +28,9 @@ class Site:
     company: str
     root_warehouse: str
     warehouses: frozenset
+    # ADR-0012 increment 2: where the order return and expired lots go (per site, optional).
+    return_warehouse: str | None = None
+    quarantine_warehouse: str | None = None
 
     def as_contract(self):
         return {
@@ -47,7 +50,15 @@ def load_site(site_id):
     row = frappe.db.get_value(
         "Neuradix Manufacturing Site",
         site_id,
-        ["name", "site_id", "company", "root_warehouse", "enabled"],
+        [
+            "name",
+            "site_id",
+            "company",
+            "root_warehouse",
+            "enabled",
+            "return_warehouse",
+            "quarantine_warehouse",
+        ],
         as_dict=True,
     )
     if not row or not row.enabled or overlaps_another_site(row):
@@ -57,6 +68,8 @@ def load_site(site_id):
         company=row.company,
         root_warehouse=row.root_warehouse,
         warehouses=frozenset(warehouse_subtree(row.root_warehouse, row.company)),
+        return_warehouse=row.return_warehouse or None,
+        quarantine_warehouse=row.quarantine_warehouse or None,
     )
 
 

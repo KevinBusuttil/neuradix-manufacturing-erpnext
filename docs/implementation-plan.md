@@ -90,6 +90,11 @@ first, qualify v16 separately later).
   Manufacturing's commands, policy and reconciliation. Manufacturing's ADR-0012 (measured material
   inputs, accepted for development on 14 December 2026) follows in five increments; increment 1 is
   contract `0.7.0-draft` ([contract](api-contract.md#material-inputs-adr-0012-contract-070-draft)).
+  Increment 2 (selected by Kevin on 15 December 2026) implements the material command types and
+  output payload version 2 on test configurations only, with no contract version change
+  ([operation rules](api-contract.md#operation-rules-increment-2-as-built)); production posting
+  stays disabled. The same day Kevin deferred comprehensive tablet acceptance until the integrated
+  material and production workflow exists; Manufacturing's MF-02 stays formally unaccepted.
   Subsequent ERP connectors follow demonstrated customer needs and separate qualification.
 
 ## Scope and ownership
