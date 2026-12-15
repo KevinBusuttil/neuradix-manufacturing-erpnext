@@ -1,11 +1,16 @@
 """Registry of command operations available on this ERP instance (EN-02, EN-03).
 
-No operation is certified for production use yet. Two are registered on test configurations only:
-the synthetic ``neuradix.test.synthetic_effect`` when the site configuration sets both
-``allow_tests`` and ``neuradix_enable_synthetic_commands``, and output posting
-(``neuradix.erpnext.record_production_output``, ``integration.output_posting``) when it sets both
-``allow_tests`` and ``neuradix_enable_output_posting``. Production posting waits for Kevin's
-go-ahead and the capability gate.
+No operation is certified for production use yet. These are registered on test configurations
+only, each when the site configuration sets ``allow_tests`` and its own flag:
+
+* the synthetic ``neuradix.test.synthetic_effect``: ``neuradix_enable_synthetic_commands``;
+* output posting (``neuradix.erpnext.record_production_output`` with payload version 1,
+  ``integration.output_posting``): ``neuradix_enable_output_posting``;
+* the material types (transfer, return, consumption; ``integration.material_posting``):
+  ``neuradix_enable_material_posting``;
+* output payload version 2 (ADR-0012's measured rows): both of the last two flags.
+
+Production posting waits for Kevin's go-ahead and the capability gate.
 
 An operation is an object with ``command_type``, ``payload_schema``, ``validate_payload(payload)``
 and ``apply(context)``, and optionally ``requires_poster`` (submitting it needs the Poster role).
@@ -57,11 +62,17 @@ def production_operations():
 
 def available_operations():
     """``{(command_type, payload_schema): operation}`` for this ERP instance, read per request."""
-    from neuradix_manufacturing_erpnext.integration import output_posting
+    from neuradix_manufacturing_erpnext.integration import material_posting, output_posting
 
     operations = list(production_operations())
-    if output_posting.output_posting_enabled():
+    output = output_posting.output_posting_enabled()
+    material = material_posting.material_posting_enabled()
+    if output:
         operations.append(output_posting.OPERATION)
+    if material:
+        operations.extend(material_posting.OPERATIONS)
+    if output and material:
+        operations.append(material_posting.OUTPUT_V2_OPERATION)
     if synthetic_commands_enabled():
         from neuradix_manufacturing_erpnext.tests.synthetic_operation import OPERATION
 

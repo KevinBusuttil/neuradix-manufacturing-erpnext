@@ -32,11 +32,13 @@ from neuradix_manufacturing_erpnext.tests import synthetic_operation as syntheti
 from neuradix_manufacturing_erpnext.tests.base import RealSiteTestCase
 
 SYNTHETIC = {"command_type": synthetic.COMMAND_TYPE, "payload_schema": synthetic.PAYLOAD_SCHEMA}
-# The output type's own flag is off here; test_output_posting covers its listing.
+# The output and material types' own flags are off here; test_output_posting and
+# test_material_posting cover their listings.
 FLAGS_ON = {
     "allow_tests": 1,
     "neuradix_enable_synthetic_commands": 1,
     "neuradix_enable_output_posting": 0,
+    "neuradix_enable_material_posting": 0,
 }
 
 

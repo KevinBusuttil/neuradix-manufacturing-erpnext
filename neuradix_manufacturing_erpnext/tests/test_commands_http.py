@@ -32,15 +32,20 @@ from werkzeug.test import Client
 from neuradix_manufacturing_erpnext.integration import (
     canonical,
     commands,
+    material_posting,
     operations,
     output_posting,
 )
 from neuradix_manufacturing_erpnext.integration.constants import (
+    CONSUMPTION_COMMAND_TYPE,
     CONTRACT_VERSION,
     FENCE_KEY_WAIT_SECONDS,
+    MATERIAL_PAYLOAD_SCHEMAS,
     OUTPUT_COMMAND_TYPE,
     OUTPUT_PAYLOAD_SCHEMA,
+    OUTPUT_PAYLOAD_SCHEMA_V2,
     RECEIPT_DOCTYPE,
+    RETURN_COMMAND_TYPE,
     SCHEMA_CAPABILITIES,
     SCHEMA_COMMAND_OUTCOME,
     SCHEMA_COMMAND_REQUEST,
@@ -48,6 +53,7 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     SCHEMA_FENCE_RESULT,
     SCHEMA_WORK_ORDER_DETAIL,
     SUBMIT_KEY_WAIT_SECONDS,
+    TRANSFER_COMMAND_TYPE,
 )
 from neuradix_manufacturing_erpnext.tests import fixtures as fx
 from neuradix_manufacturing_erpnext.tests import synthetic_operation as synthetic
@@ -849,6 +855,7 @@ class TestCommandHttp(RealSiteTestCase):
         with (
             patch.object(operations, "synthetic_commands_enabled", return_value=False),
             patch.object(output_posting, "output_posting_enabled", return_value=False),
+            patch.object(material_posting, "material_posting_enabled", return_value=False),
         ):
             refused = self.submit(command)
             caps = self.start("capabilities", "GET").result()
@@ -867,17 +874,19 @@ class TestCommandHttp(RealSiteTestCase):
         self.assert_contract(message, SCHEMA_CAPABILITIES)
         self.assertTrue(message["principal"]["command_access"])
         self.assertTrue(message["operations"]["discover_command_outcome"])
-        # The test site enables both test-only types; an Operator without the Poster role sees
-        # the output type listed but may not submit it (posting_access false).
+        # The test site enables every test-only type; an Operator without the Poster role sees
+        # the posting types listed but may not submit them (posting_access false).
+        posting = [
+            (CONSUMPTION_COMMAND_TYPE, MATERIAL_PAYLOAD_SCHEMAS[CONSUMPTION_COMMAND_TYPE]),
+            (OUTPUT_COMMAND_TYPE, OUTPUT_PAYLOAD_SCHEMA),
+            (OUTPUT_COMMAND_TYPE, OUTPUT_PAYLOAD_SCHEMA_V2),
+            (RETURN_COMMAND_TYPE, MATERIAL_PAYLOAD_SCHEMAS[RETURN_COMMAND_TYPE]),
+            (TRANSFER_COMMAND_TYPE, MATERIAL_PAYLOAD_SCHEMAS[TRANSFER_COMMAND_TYPE]),
+            (synthetic.COMMAND_TYPE, synthetic.PAYLOAD_SCHEMA),
+        ]
         self.assertEqual(
             message["commands"]["command_types"],
-            [
-                {"command_type": OUTPUT_COMMAND_TYPE, "payload_schema": OUTPUT_PAYLOAD_SCHEMA},
-                {
-                    "command_type": synthetic.COMMAND_TYPE,
-                    "payload_schema": synthetic.PAYLOAD_SCHEMA,
-                },
-            ],
+            [{"command_type": kind, "payload_schema": schema} for kind, schema in posting],
         )
         self.assertFalse(message["principal"]["posting_access"])
         self.capture("capabilities_operator", caps)

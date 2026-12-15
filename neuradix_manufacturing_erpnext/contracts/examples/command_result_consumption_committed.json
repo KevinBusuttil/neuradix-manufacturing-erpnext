@@ -1,0 +1,47 @@
+{
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-15T07:16:10.509806-05:00",
+  "key": "8935fbf8-bdfd-49e9-b621-63ccf5044b01",
+  "outcome": "committed",
+  "receipt": {
+    "applied_generation": 1,
+    "command_type": "neuradix.erpnext.record_material_consumption",
+    "fenced_through": null,
+    "key": "8935fbf8-bdfd-49e9-b621-63ccf5044b01",
+    "native_refs": [
+      {
+        "doctype": "Stock Entry",
+        "name": "MAT-STE-2026-00975"
+      }
+    ],
+    "origin": {
+      "command_id": "a55f9601-cbd3-49f2-bf1d-755afdcbf032",
+      "correlation_id": "b6979a43-ebe0-40a4-b476-21d9c6ee6c61",
+      "receipt_id": "daadbef5-cc69-493d-a67a-47dfffe999e4",
+      "submitted_by": "224a3d70-4296-454c-b101-43a9a31ae0ff"
+    },
+    "payload_hash": "sha256:6c109e3fa4e2aa1a69c3f9c62a77c515a93c783e63534e134a1512ddeea8aa8c",
+    "payload_schema": "neuradix.erpnext.record_material_consumption.v1",
+    "recorded_at": "2026-12-15T07:16:10.503723-05:00",
+    "rejection_code": null,
+    "result": {
+      "posted_at": "2026-12-15T07:16:10.410096-05:00",
+      "source_warehouse": "Plant A1 WIP - NXA",
+      "stock_entry": "MAT-STE-2026-00975"
+    },
+    "site_id": "NXT-A1",
+    "status": "committed"
+  },
+  "replayed": false,
+  "schema": "neuradix.erpnext.command_result.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  }
+}

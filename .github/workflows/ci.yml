@@ -68,6 +68,8 @@ jobs:
           bench --site test.localhost set-config neuradix_enable_synthetic_commands 1
           # Test-only output posting (EN-03 increment 2); never set on production sites.
           bench --site test.localhost set-config neuradix_enable_output_posting 1
+          # Test-only material operations and output payload version 2 (ADR-0012 increment 2).
+          bench --site test.localhost set-config neuradix_enable_material_posting 1
       - name: Real Frappe identity, permission, Work Order read, command and HTTP tests
         env:
           NEURADIX_CONTRACT_CAPTURE_DIR: ${{ runner.temp }}/contract-capture

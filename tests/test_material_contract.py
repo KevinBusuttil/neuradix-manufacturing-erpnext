@@ -1,7 +1,8 @@
 """The material contract (ADR-0012, 0.7.0-draft): command payloads, receipts and the two reads.
 
-Fast checks against the generated schemas and the observed examples. The commands are defined,
-not executable: no site test posts one in this version.
+Fast checks against the generated schemas and the observed examples. From increment 2 the
+commands are executable on test configurations only (``neuradix_enable_material_posting``);
+``test_material_posting`` posts them on a real site.
 """
 
 import copy
@@ -547,9 +548,14 @@ class MaterialReadTests(unittest.TestCase):
         commands = caps["commands"]
         self.assertEqual(commands["stock_entry_page_schema"], STOCK_ENTRY_PAGE)
         self.assertEqual(commands["wip_stock_page_schema"], WIP_STOCK_PAGE)
-        # Defined, not executable: no material type is offered in this version.
-        offered = {entry["command_type"] for entry in commands["command_types"]}
-        self.assertFalse(offered & set(c.MATERIAL_COMMAND_TYPES))
+        # The test site enables material posting; a production site never lists these types.
+        offered = {
+            (entry["command_type"], entry["payload_schema"]) for entry in commands["command_types"]
+        }
+        self.assertTrue(set(c.MATERIAL_PAYLOAD_SCHEMAS.items()) <= offered)
+        self.assertIn((c.OUTPUT_COMMAND_TYPE, c.OUTPUT_PAYLOAD_SCHEMA_V2), offered)
+        self.assertFalse(caps["operations"]["post_stock"])
+        self.assertFalse(caps["operations"]["post_production"])
 
 
 if __name__ == "__main__":

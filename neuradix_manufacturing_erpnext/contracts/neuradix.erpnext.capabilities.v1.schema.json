@@ -224,7 +224,7 @@
             },
             "posting_access": {
               "type": "boolean",
-              "description": "The principal holds the Poster role (EN-03): it may submit neuradix.erpnext.record_production_output where that command type is listed."
+              "description": "The principal holds the Poster role (EN-03): it may submit neuradix.erpnext.record_production_output and the material command types (ADR-0012) where they are listed."
             }
           }
         },

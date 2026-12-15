@@ -12,6 +12,10 @@
   "column_break_scope",
   "company",
   "root_warehouse",
+  "section_break_material",
+  "return_warehouse",
+  "column_break_material",
+  "quarantine_warehouse",
   "section_break_notes",
   "description"
  ],
@@ -64,6 +68,29 @@
    "set_only_once": 1
   },
   {
+   "fieldname": "section_break_material",
+   "fieldtype": "Section Break",
+   "label": "Material Locations"
+  },
+  {
+   "description": "Where the order return from WIP puts leftover material (ADR-0012). A non-group warehouse inside this site's subtree; returns are refused while it is empty.",
+   "fieldname": "return_warehouse",
+   "fieldtype": "Link",
+   "label": "Return Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_material",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Where expired lots left in WIP go (ADR-0012). A non-group warehouse inside this site's subtree, never a transfer source; quarantine transfers are refused while it is empty.",
+   "fieldname": "quarantine_warehouse",
+   "fieldtype": "Link",
+   "label": "Quarantine Warehouse",
+   "options": "Warehouse"
+  },
+  {
    "fieldname": "section_break_notes",
    "fieldtype": "Section Break"
   },
@@ -74,7 +101,7 @@
   }
  ],
  "links": [],
- "modified": "2026-09-28 12:00:00.000000",
+ "modified": "2026-12-15 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Neuradix Manufacturing ERPNext",
  "name": "Neuradix Manufacturing Site",

@@ -2,8 +2,24 @@
   "commands": {
     "command_types": [
       {
+        "command_type": "neuradix.erpnext.record_material_consumption",
+        "payload_schema": "neuradix.erpnext.record_material_consumption.v1"
+      },
+      {
         "command_type": "neuradix.erpnext.record_production_output",
         "payload_schema": "neuradix.erpnext.record_production_output.v1"
+      },
+      {
+        "command_type": "neuradix.erpnext.record_production_output",
+        "payload_schema": "neuradix.erpnext.record_production_output.v2"
+      },
+      {
+        "command_type": "neuradix.erpnext.return_material_from_wip",
+        "payload_schema": "neuradix.erpnext.return_material_from_wip.v1"
+      },
+      {
+        "command_type": "neuradix.erpnext.transfer_material_to_wip",
+        "payload_schema": "neuradix.erpnext.transfer_material_to_wip.v1"
       },
       {
         "command_type": "neuradix.test.synthetic_effect",
