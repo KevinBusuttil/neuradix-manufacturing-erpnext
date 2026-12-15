@@ -1,6 +1,11 @@
 # Current status and compatibility
 
-Updated: **15 December 2026** (at Kevin's request PR #14, the ADR-0012 valuation run, merged at
+Updated: **15 December 2026** (Kevin selected ADR-0012 increment 2, the material operations on
+test configurations only: 50 material rows and the 16 KiB canonical UTF-8 payload are enforced
+independently, the 4 KiB result bound kept, and an oversized payload is refused before any receipt
+or posting, never truncated or split; return and quarantine warehouses are configured per site,
+synthetic in tests. The minimum posting rights are established first, on a disposable site. Record
+PR #16 merged at `f0dad56`, post-merge CI run 49494233511 passed. Earlier that day, at Kevin's request PR #14, the ADR-0012 valuation run, merged at
 `8675dbb` and PR #15, ADR-0012 increment 1, contract `0.7.0-draft`, below, at `20a593c`, with
 Manufacturing PRs #43 and #44; post-merge CI runs 49484474510 and 49484538229 passed: package and
 frappe-site. 14 December 2026: increment 1 built; before it, ADR-0012 checks on a disposable site and its valuation run, no app change. Record PR #11 merged at `2569b87`, post-merge CI run 49232465240
