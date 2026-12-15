@@ -1,40 +1,40 @@
 {
-  "contract_version": "0.6.0-draft",
-  "generated_at": "2026-12-08T08:01:53.862174-05:00",
-  "key": "6357e158-085b-4d79-8eb9-303a0c0bc648",
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-14T16:48:37.482810-05:00",
+  "key": "14e01aa1-51fd-48c1-8ea8-ec00a0c4b72b",
   "outcome": "committed",
   "receipt": {
     "applied_generation": 1,
     "command_type": "neuradix.erpnext.record_production_output",
     "fenced_through": null,
-    "key": "6357e158-085b-4d79-8eb9-303a0c0bc648",
+    "key": "14e01aa1-51fd-48c1-8ea8-ec00a0c4b72b",
     "native_refs": [
       {
         "doctype": "Stock Entry",
-        "name": "MAT-STE-2026-00061"
+        "name": "MAT-STE-2026-00454"
       }
     ],
     "origin": {
-      "command_id": "68061096-3540-4a66-83a0-70d6e6a4d41e",
-      "correlation_id": "240f89f4-2365-43d8-8529-d4af25daf91e",
-      "receipt_id": "31a562c9-88a0-46c8-b4d2-2c9ced85a43c",
-      "submitted_by": "cbffdc8b-ed11-411a-8764-d187a53557ff"
+      "command_id": "6abb794a-ab12-4832-aeb3-6d541c2ab7cd",
+      "correlation_id": "a8c945b7-1dcd-4f93-aa93-d98b8878ac25",
+      "receipt_id": "2acf84fe-5777-4ec2-a23a-1b53425ee76d",
+      "submitted_by": "b88226c7-3aa3-40ad-a8b0-6a1080f6733c"
     },
-    "payload_hash": "sha256:3339debb31c28b514666cb830a848e605dcf30868543fb4e4d23654610851024",
+    "payload_hash": "sha256:63569bc46f54eb36a6285358cac4e0f639f1b83b92fb579524baa706ca74b3b7",
     "payload_schema": "neuradix.erpnext.record_production_output.v1",
-    "recorded_at": "2026-12-08T08:01:53.852526-05:00",
+    "recorded_at": "2026-12-14T16:48:37.476232-05:00",
     "rejection_code": null,
     "result": {
       "batch": {
-        "batch_id": "NXL-81B25845F7",
+        "batch_id": "NXL-877018FF4A",
         "created": true,
-        "expiry_date": "2027-01-04",
-        "manufacturing_date": "2026-12-05"
+        "expiry_date": "2027-01-10",
+        "manufacturing_date": "2026-12-11"
       },
       "finished_quantity": "2",
-      "posted_at": "2026-12-08T08:01:53.717553-05:00",
+      "posted_at": "2026-12-14T16:48:37.381187-05:00",
       "process_loss_quantity": "0",
-      "stock_entry": "MAT-STE-2026-00061",
+      "stock_entry": "MAT-STE-2026-00454",
       "target_warehouse": "Plant A1 FG - NXA"
     },
     "site_id": "NXT-A1",

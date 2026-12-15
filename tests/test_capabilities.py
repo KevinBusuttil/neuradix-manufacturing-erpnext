@@ -11,7 +11,7 @@ class CapabilityTests(unittest.TestCase):
     def test_reads_and_outcome_discovery_only(self):
         result = describe_capabilities()
         self.assertEqual(result["maturity"], "development")
-        self.assertEqual(result["contract_version"], "0.6.0-draft")
+        self.assertEqual(result["contract_version"], "0.7.0-draft")
         self.assertTrue(result["operations"]["read_work_orders"])
         self.assertTrue(result["operations"]["discover_command_outcome"])
         self.assertEqual(
@@ -30,6 +30,8 @@ class CapabilityTests(unittest.TestCase):
                 "outcome_schema": "neuradix.erpnext.command_outcome.v1",
                 "fence_schema": "neuradix.erpnext.fence_result.v1",
                 "production_output_schema": "neuradix.erpnext.production_output.v1",
+                "stock_entry_page_schema": "neuradix.erpnext.stock_entry_page.v1",
+                "wip_stock_page_schema": "neuradix.erpnext.wip_stock_page.v1",
                 "key_scope": "erp_instance",
                 "hash": "sha256-canonical-v1",
                 "command_types": [],

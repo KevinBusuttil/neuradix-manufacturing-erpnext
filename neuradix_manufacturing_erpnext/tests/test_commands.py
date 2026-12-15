@@ -14,6 +14,7 @@ from neuradix_manufacturing_erpnext.api import v1
 from neuradix_manufacturing_erpnext.integration import commands, identity, operations
 from neuradix_manufacturing_erpnext.integration.command_errors import UnsupportedCommandType
 from neuradix_manufacturing_erpnext.integration.constants import (
+    CONTRACT_VERSION,
     INTEGRATION_ROLE,
     OPERATOR_ROLE,
     POSTER_ROLE,
@@ -248,7 +249,7 @@ class TestOperationRegistry(RealSiteTestCase):
         key = new_key()
         command = {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.6.0-draft",
+            "contract_version": CONTRACT_VERSION,
             "key": key,
             "generation": 1,
             "site": fx.SITE_A1,
@@ -444,6 +445,9 @@ class TestOperatorRoutes(RealSiteTestCase):
             ("submit_command", "POST"),
             ("fence_command", "POST"),
             ("command_outcome", "GET"),
+            ("production_output", "GET"),
+            ("stock_entries", "GET"),
+            ("wip_stock", "GET"),
         ):
             with self.subTest(method=method):
                 self.run_hook(fx.USER_OP_A1, base + method, http)

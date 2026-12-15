@@ -87,7 +87,9 @@ first, qualify v16 separately later).
   ([contract](api-contract.md#output-recording-en-03); merged in PR #8), (2) the
   posting operation, posting role and posted-output read with a test-only caller (contract
   `0.6.0-draft`; merged in PR #9), (3)
-  Manufacturing's commands, policy and reconciliation.
+  Manufacturing's commands, policy and reconciliation. Manufacturing's ADR-0012 (measured material
+  inputs, accepted for development on 14 December 2026) follows in five increments; increment 1 is
+  contract `0.7.0-draft` ([contract](api-contract.md#material-inputs-adr-0012-contract-070-draft)).
   Subsequent ERP connectors follow demonstrated customer needs and separate qualification.
 
 ## Scope and ownership

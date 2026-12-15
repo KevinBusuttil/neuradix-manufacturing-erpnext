@@ -1,12 +1,12 @@
 {
-  "contract_version": "0.6.0-draft",
-  "generated_at": "2026-12-08T08:02:07.388996-05:00",
-  "key": "e8ed42aa-8af6-483b-9897-27df07f7f7f8",
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-14T16:49:01.603271-05:00",
+  "key": "d5370d6b-718f-432f-8d4c-fd73c282d521",
   "output": {
     "amended_by": null,
     "batch": null,
     "finished_quantity": "2",
-    "posted_at": "2026-12-08T08:02:07.223738-05:00",
+    "posted_at": "2026-12-14T16:49:01.363802-05:00",
     "process_loss_quantity": "0",
     "rows": [
       {
@@ -41,9 +41,9 @@
       }
     ],
     "state": "submitted",
-    "stock_entry": "MAT-STE-2026-00079",
-    "version": "2026-12-08 08:02:07.220159",
-    "work_order": "MFG-WO-2026-00264"
+    "stock_entry": "MAT-STE-2026-00483",
+    "version": "2026-12-14 16:49:01.358190",
+    "work_order": "MFG-WO-2026-00859"
   },
   "schema": "neuradix.erpnext.production_output.v1",
   "site": {

@@ -16,13 +16,19 @@
     "outcome_schema": "neuradix.erpnext.command_outcome.v1",
     "production_output_schema": "neuradix.erpnext.production_output.v1",
     "request_schema": "neuradix.erpnext.command_request.v1",
-    "result_schema": "neuradix.erpnext.command_result.v1"
+    "result_schema": "neuradix.erpnext.command_result.v1",
+    "stock_entry_page_schema": "neuradix.erpnext.stock_entry_page.v1",
+    "wip_stock_page_schema": "neuradix.erpnext.wip_stock_page.v1"
   },
-  "contract_version": "0.6.0-draft",
+  "contract_version": "0.7.0-draft",
   "erp_settings": {
     "backflush_basis": "bom",
+    "continuous_consumption": false,
+    "cost_from_consumption_entries": false,
+    "extra_transfer_percentage": "0",
     "order_created_batches": false,
     "overproduction_allowance_percentage": "0",
+    "per_bom_component_check": false,
     "quantity_precision": 3
   },
   "limits": {

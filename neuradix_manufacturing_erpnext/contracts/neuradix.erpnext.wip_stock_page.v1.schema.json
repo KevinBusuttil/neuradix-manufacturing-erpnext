@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KevinBusuttil/neuradix-manufacturing-erpnext/contracts/neuradix.erpnext.wip_stock_page.v1.schema.json",
+  "title": "Scoped ERPNext WIP stock",
+  "description": "The ERP's stock in one WIP warehouse of the site, by item and lot, ordered by item code; items with a zero balance are left out (ADR-0012 M6, M12). Operator principals only. Returned inside Frappe's `message` wrapper.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "generated_at",
+    "items",
+    "next_cursor",
+    "page_size",
+    "schema",
+    "site",
+    "source",
+    "warehouse"
+  ],
+  "properties": {
+    "schema": {
+      "const": "neuradix.erpnext.wip_stock_page.v1"
+    },
+    "contract_version": {
+      "const": "0.7.0-draft"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "site": {
+      "$ref": "#/$defs/site"
+    },
+    "generated_at": {
+      "$ref": "#/$defs/erp_timestamp"
+    },
+    "page_size": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/wip_stock_item"
+      }
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/cursor"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "warehouse": {
+      "$ref": "#/$defs/doc_name"
+    }
+  },
+  "$defs": {
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "doc_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140
+    },
+    "erp_timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}[+-][0-9]{2}:[0-9]{2}$",
+      "description": "ERP wall-clock time with the ERP system time zone offset (not site time)."
+    },
+    "signed_decimal": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]{0,11}(\\.[0-9]{0,8}[1-9])?|-?0\\.[0-9]{0,8}[1-9])$",
+      "description": "Exact decimal that may be negative (a stock balance), as a string; same form as decimal, with a leading - below zero, never -0."
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "company",
+        "root_warehouse",
+        "site_id"
+      ],
+      "properties": {
+        "site_id": {
+          "type": "string",
+          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,63}$"
+        },
+        "company": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "root_warehouse": {
+          "$ref": "#/$defs/doc_name"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "erp_time_zone",
+        "instance",
+        "system"
+      ],
+      "properties": {
+        "system": {
+          "const": "erpnext"
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "erp_time_zone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "wip_stock_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item_code",
+        "lots",
+        "quantity",
+        "stock_uom"
+      ],
+      "properties": {
+        "item_code": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "stock_uom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/doc_name"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quantity": {
+          "$ref": "#/$defs/signed_decimal"
+        },
+        "lots": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "quantity"
+                ],
+                "properties": {
+                  "code": {
+                    "$ref": "#/$defs/doc_name"
+                  },
+                  "quantity": {
+                    "$ref": "#/$defs/signed_decimal"
+                  }
+                }
+              },
+              "description": "Null for an item without batches; otherwise its lots with a non-zero balance."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -20,7 +20,7 @@
       "const": "neuradix.erpnext.command_outcome.v1"
     },
     "contract_version": {
-      "const": "0.6.0-draft"
+      "const": "0.7.0-draft"
     },
     "generated_at": {
       "$ref": "#/$defs/erp_timestamp"
@@ -194,11 +194,15 @@
               },
               "command_type": {
                 "const": "neuradix.erpnext.record_production_output"
+              },
+              "payload_schema": {
+                "const": "neuradix.erpnext.record_production_output.v1"
               }
             },
             "required": [
               "status",
-              "command_type"
+              "command_type",
+              "payload_schema"
             ]
           },
           "then": {
@@ -223,6 +227,264 @@
                   "over_tolerance",
                   "period_closed",
                   "precision_exceeded",
+                  "unit_mismatch",
+                  "unsupported_order"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "rejected"
+              },
+              "command_type": {
+                "const": "neuradix.erpnext.record_production_output"
+              },
+              "payload_schema": {
+                "const": "neuradix.erpnext.record_production_output.v2"
+              }
+            },
+            "required": [
+              "status",
+              "command_type",
+              "payload_schema"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rejection_code": {
+                "enum": [
+                  "batch_conflict",
+                  "component_not_measured",
+                  "component_not_required",
+                  "consumption_not_recorded",
+                  "consumption_settings_unsupported",
+                  "duplicate_row",
+                  "erp_validation",
+                  "exceeds_transferred",
+                  "input_lot_expired",
+                  "input_lot_not_found",
+                  "input_lot_policy_mismatch",
+                  "insufficient_material",
+                  "intent_expired",
+                  "location_mismatch",
+                  "loss_mismatch",
+                  "lot_date_in_future",
+                  "lot_expired",
+                  "lot_policy_mismatch",
+                  "lot_short_in_wip",
+                  "order_cancelled",
+                  "order_changed",
+                  "order_closed",
+                  "order_not_found",
+                  "order_stopped",
+                  "over_tolerance",
+                  "period_closed",
+                  "precision_exceeded",
+                  "required_items_changed",
+                  "unit_mismatch",
+                  "unmeasured_batch_component",
+                  "unsupported_order"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "committed"
+              },
+              "command_type": {
+                "const": "neuradix.erpnext.transfer_material_to_wip"
+              }
+            },
+            "required": [
+              "status",
+              "command_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/transfer_material_to_wip_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "rejected"
+              },
+              "command_type": {
+                "const": "neuradix.erpnext.transfer_material_to_wip"
+              }
+            },
+            "required": [
+              "status",
+              "command_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rejection_code": {
+                "enum": [
+                  "component_not_required",
+                  "duplicate_row",
+                  "erp_validation",
+                  "insufficient_material",
+                  "intent_expired",
+                  "location_mismatch",
+                  "lot_expired",
+                  "lot_not_found",
+                  "lot_policy_mismatch",
+                  "order_cancelled",
+                  "order_changed",
+                  "order_closed",
+                  "order_not_found",
+                  "order_stopped",
+                  "period_closed",
+                  "precision_exceeded",
+                  "required_items_changed",
+                  "transfer_above_requirement",
+                  "unit_mismatch",
+                  "unsupported_order"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "committed"
+              },
+              "command_type": {
+                "const": "neuradix.erpnext.return_material_from_wip"
+              }
+            },
+            "required": [
+              "status",
+              "command_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/return_material_from_wip_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "rejected"
+              },
+              "command_type": {
+                "const": "neuradix.erpnext.return_material_from_wip"
+              }
+            },
+            "required": [
+              "status",
+              "command_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rejection_code": {
+                "enum": [
+                  "component_not_required",
+                  "duplicate_row",
+                  "erp_validation",
+                  "intent_expired",
+                  "location_mismatch",
+                  "lot_expired",
+                  "lot_not_expired",
+                  "lot_not_found",
+                  "lot_policy_mismatch",
+                  "lot_short_in_wip",
+                  "order_cancelled",
+                  "order_changed",
+                  "order_not_completed",
+                  "order_not_found",
+                  "order_stopped",
+                  "period_closed",
+                  "precision_exceeded",
+                  "required_items_changed",
+                  "unit_mismatch",
+                  "unsupported_order"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "committed"
+              },
+              "command_type": {
+                "const": "neuradix.erpnext.record_material_consumption"
+              }
+            },
+            "required": [
+              "status",
+              "command_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/record_material_consumption_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "rejected"
+              },
+              "command_type": {
+                "const": "neuradix.erpnext.record_material_consumption"
+              }
+            },
+            "required": [
+              "status",
+              "command_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rejection_code": {
+                "enum": [
+                  "component_not_required",
+                  "duplicate_row",
+                  "erp_validation",
+                  "intent_expired",
+                  "lot_expired",
+                  "lot_not_found",
+                  "lot_policy_mismatch",
+                  "lot_short_in_wip",
+                  "order_cancelled",
+                  "order_changed",
+                  "order_closed",
+                  "order_not_found",
+                  "order_stopped",
+                  "period_closed",
+                  "precision_exceeded",
+                  "required_items_changed",
                   "unit_mismatch",
                   "unsupported_order"
                 ]
@@ -524,6 +786,26 @@
       "pattern": "^(0\\.[0-9]{0,8}[1-9]|[1-9][0-9]{0,11}(\\.[0-9]{0,8}[1-9])?)$",
       "description": "Exact decimal above zero, as a string; at most 12 integer and 9 fraction digits, no trailing fraction zeros."
     },
+    "record_material_consumption_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "posted_at",
+        "source_warehouse",
+        "stock_entry"
+      ],
+      "properties": {
+        "stock_entry": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "posted_at": {
+          "$ref": "#/$defs/erp_timestamp"
+        },
+        "source_warehouse": {
+          "$ref": "#/$defs/doc_name"
+        }
+      }
+    },
     "record_production_output_result": {
       "type": "object",
       "additionalProperties": false,
@@ -598,6 +880,37 @@
         }
       }
     },
+    "return_material_from_wip_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "posted_at",
+        "source_warehouse",
+        "stock_entry",
+        "target_warehouse"
+      ],
+      "properties": {
+        "stock_entry": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "posted_at": {
+          "$ref": "#/$defs/erp_timestamp"
+        },
+        "mode": {
+          "enum": [
+            "expired_to_quarantine",
+            "order_return"
+          ]
+        },
+        "source_warehouse": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "target_warehouse": {
+          "$ref": "#/$defs/doc_name"
+        }
+      }
+    },
     "site": {
       "type": "object",
       "additionalProperties": false,
@@ -640,6 +953,30 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        }
+      }
+    },
+    "transfer_material_to_wip_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "posted_at",
+        "source_warehouse",
+        "stock_entry",
+        "target_warehouse"
+      ],
+      "properties": {
+        "stock_entry": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "posted_at": {
+          "$ref": "#/$defs/erp_timestamp"
+        },
+        "source_warehouse": {
+          "$ref": "#/$defs/doc_name"
+        },
+        "target_warehouse": {
+          "$ref": "#/$defs/doc_name"
         }
       }
     },

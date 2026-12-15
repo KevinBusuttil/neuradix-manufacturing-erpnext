@@ -1,7 +1,8 @@
 # Companion API contract
 
-Contract version **0.6.0-draft** (EN-01 reads, EN-02 command receipts and outcome discovery,
-and EN-03's output recording, on ERPNext v16; posting runs only on test configurations). Draft
+Contract version **0.7.0-draft** (EN-01 reads, EN-02 command receipts and outcome discovery,
+EN-03's output recording and ADR-0012's material inputs, on ERPNext v16; posting runs only on test
+configurations, and the material command types are defined but not executable). Draft
 contracts can change incompatibly before 1.0; consumers pin the exact
 `contract_version` and the per-payload `schema` identifier.
 
@@ -19,7 +20,7 @@ did: this contract targets ERPNext v16 since `0.3.0-draft`. Frappe's `message` e
 warehouse subtree mapping, timestamps, version comparisons and deletion rules below remain
 ERPNext adapter concerns. They must not become requirements imposed on future ERP connectors.
 A demonstrated compatibility need must be documented and versioned explicitly with coordinated
-consumer tests and manifest updates, as `0.3.0-draft` to `0.6.0-draft` are.
+consumer tests and manifest updates, as `0.3.0-draft` to `0.7.0-draft` are.
 
 The first complete workflow uses ERPNext; later real connectors follow customer needs and
 separate qualification. Optional operations are capability-declared, and unsupported operations
@@ -105,7 +106,8 @@ keep it narrow:
 ## Methods
 
 The read methods are authenticated `GET` requests to `/api/method/neuradix_manufacturing_erpnext.api.v1.<method>`
-(the EN-02 command methods are described [below](#commands-receipts-and-outcome-discovery-en-02-contract-040-draft)).
+(the EN-02 command methods are described [below](#commands-receipts-and-outcome-discovery-en-02-contract-040-draft),
+and the Operator reads of ADR-0012 [further below](#material-inputs-adr-0012-contract-070-draft)).
 Use Frappe token authentication (`Authorization: token <api_key>:<api_secret>`) held server-side.
 Frappe returns the payload inside `message`. Query-string values are strings.
 
@@ -168,7 +170,8 @@ the v15 behaviour.
 1. Start a pass with `modified_since` = (latest `modified_at` already applied) minus
    `sync.recommended_overlap_seconds` (3900 s) from capabilities, or omit it for a full scan.
 2. Follow `next_cursor` until it is null. A cursor is opaque, bound to its method and site, and
-   carries position only; scope is re-checked on every call.
+   carries position only; scope is re-checked on every call. Every cursor fits the 1024-character
+   bound, even with 140-character names in any script.
 3. Upsert items by `name`; ignore an item whose `version` equals the stored one. Do not advance a
    stored watermark past a record that failed to apply.
 4. Read `work_order_deletions` the same way. Apply a marker only when the stored record's
@@ -201,6 +204,15 @@ contract version while the contract is a draft. Manufacturing rejects unknown fi
 version mismatches until 1.0 so drift fails loudly in tests rather than in production. A breaking
 change publishes a new `.vN` schema alongside the old one where a migration window is needed.
 Release tags of both repositories are recorded in the compatibility matrix before pilots.
+
+`0.7.0-draft` (14 December 2026) replaces `0.6.0-draft` for ADR-0012's increment 1
+([below](#material-inputs-adr-0012-contract-070-draft)): the Operator methods `GET stock_entries`
+and `GET wip_stock` and their schemas `stock_entry_page.v1` and `wip_stock_page.v1`; `tracking`
+per required item and `required_items_version` (ri1) in the detail; four `erp_settings` members
+and two `commands` schema ids in capabilities; the material command types, payloads, results and
+rejection codes (not executable); the output payload version 2. Version 1 output payloads, the
+other reads and the command methods are unchanged apart from `contract_version`. A `0.6.0-draft`
+consumer refuses this contract.
 
 `0.6.0-draft` (8 December 2026) replaces `0.5.0-draft` for EN-03 increment 2
 ([below](#output-recording-en-03)): `record_production_output` becomes executable where the site
@@ -294,7 +306,7 @@ The POST methods take a JSON body (`Content-Type: application/json`), for exampl
 | Member | Rule |
 |---|---|
 | `schema` | `neuradix.erpnext.command_request.v1` |
-| `contract_version` | `0.6.0-draft` |
+| `contract_version` | `0.7.0-draft` |
 | `key` | Command key (above) |
 | `generation` | Integer 1 to 2^53−1: Manufacturing's delivery lease generation, the fencing token |
 | `site` | Manufacturing site ID |
@@ -787,11 +799,198 @@ principals (tested: REST v1 insert and list, `frappe.client.insert` and `submit`
   answers `CommandOutcomeUnknown` (EN-02 paths that could answer 417 or 403 after a committed
   command or fence).
 
+## Material inputs (ADR-0012, contract 0.7.0-draft)
+
+Manufacturing's ADR-0012 (private Manufacturing repository; accepted for development on
+14 December 2026) decides how measured material inputs are recorded: transfers to the order's WIP
+with explicit rows and lots, explicit raw-material rows on each output's Manufacture entry (option
+A), a consumption-only entry after the last output, and the order's return once ERPNext shows it
+Completed or Closed. Increment 1 is this contract: two reads that are implemented and tested on
+the real site, and command types that are **defined but not executable**. No site lists them in
+`commands.command_types` and submitting one answers 417 `UnsupportedCommandType`; increment 2
+implements them on test configurations only.
+
+### Stock entries of an order
+
+`GET stock_entries` with `site`, `order`, and optionally `cursor` and `page_size` (1–200,
+default 50) answers `neuradix.erpnext.stock_entry_page.v1`: the read envelope, `work_order`,
+`page_size`, `items` and `next_cursor`. It lists every submitted or cancelled Stock Entry whose
+`work_order` is the order (drafts never), ordered by (`modified`, `name`) and paged by a keyset
+cursor bound to the method, site and order (another order's cursor answers 417). Each item:
+
+| Member | Meaning |
+|---|---|
+| `stock_entry`, `version`, `state` | Name, exact `modified`, `submitted` or `cancelled` |
+| `kind` | `transfer_to_wip` (Material Transfer for Manufacture), `return_from_wip` (the same purpose with `is_return`, ERPNext's order return), `consumption` (Material Consumption for Manufacture), `output` (Manufacture), `transfer` (a plain Material Transfer naming the order), `other` |
+| `erp_purpose` | ERPNext's purpose text |
+| `posted_at` | Posting date and time, ERP time with offset |
+| `amended_from`, `amended_by` | The cancelled entry this one amends and the newest entry amending this one, each only when it names the same order and is submitted or cancelled; otherwise null |
+| `for_quantity` | ERPNext's For Quantity (`fg_completed_qty`); `0` when none was given |
+| `finished_quantity`, `process_loss_quantity` | Outputs only (the sum of the finished rows, and the entry's loss); null for every other kind |
+| `rows` | Per row (in `row` order; two rows of one index are a contract data error, never merged): `row` (its index), `item_code`, `quantity` and `stock_uom` (the stock quantity), `role` (`finished`, `secondary` for co- and by-products and scrap, else `material`), `source` and `target`, and `lots` |
+| `receipt` | `{key, command_type}` when a committed receipt of this site names the entry; else null |
+
+- **Withheld locations.** `source` and `target` are null when the row has none, else
+  `{warehouse, in_site}`: the warehouse is named only when it lies in the site's subtree;
+  otherwise `warehouse` is null and `in_site` false. Raw rows can name shared stores.
+- **Lots.** A submitted row's lots come from the Serial and Batch Bundle the row references, only
+  when that bundle names this entry and this row; a batch on several bundle rows is summed. The
+  bundle is one leg (the outward one for a transfer), so quantities are magnitudes in the stock
+  unit. ERPNext unlinks the bundle and clears `batch_no` when it cancels an entry, keeping the
+  bundle as cancelled, so a cancelled row's lots come from the bundle that names this entry and this
+  row on the same leg (outward when the row has a source, else inward): a cancelled entry reports
+  the lots its rows moved. More than one such bundle is a contract data error, never a guess. A
+  submitted row without a bundle uses its `batch_no` with the row's quantity. Otherwise `lots` is
+  null (untracked items, and serial-only bundles, which this version does not report).
+- **Receipts.** The remarks prefix of each command type (below) followed by a key and `;` only
+  proposes a key. The receipt decides: it must be committed, of this site, of the command type that
+  prefix belongs to, and its `native_refs` must name this Stock Entry, which must be of a kind that
+  command type posts (output: `output`; transfer: `transfer_to_wip`; return: `return_from_wip`, or
+  `transfer` for expired lots to quarantine; consumption: `consumption`). A forged or reused remarks
+  line therefore reads as no receipt (tested: other site, rejected, other type, names another
+  entry, no prefix, a kind the type does not post). Remarks text is never returned.
+- **What it never returns:** prices, rates, valuation, amounts, accounts or remarks.
+- **Consistency.** The page's entries, rows, amendments and lots come from one statement, so one
+  read view covers them even at READ COMMITTED. Receipts are read separately; committed receipts
+  are final. A modified entry moves to a later page: a consumer that has passed it sees it again
+  there, and the later copy supersedes. A deleted entry (Frappe allows deleting a cancelled one)
+  disappears from the read.
+
+### WIP stock
+
+`GET wip_stock` with `site`, `warehouse`, and optionally `cursor` and `page_size` answers
+`neuradix.erpnext.wip_stock_page.v1`: the read envelope, `warehouse`, `page_size`, `items` and
+`next_cursor`. The warehouse must be in the site's subtree and be the WIP warehouse of an order
+the principal may read; anything else (stores, a finished-goods warehouse, another site's WIP, a
+name differing in case) answers 404 `DoesNotExistError`, identical for all cases. Each item is an
+item with a non-zero ERP balance in that warehouse, ordered by `item_code` and paged by a keyset
+cursor bound to the warehouse: `{item_code, stock_uom, quantity, lots}`. `quantity` is the Bin's
+actual quantity and can be negative where the site allows negative stock (`signed_decimal`: an
+optional `-`, never `-0`). `lots` is null for an item without batches; otherwise the lots with a
+non-zero balance, by code, summed from the non-cancelled stock ledger (bundle entries, and legacy
+entries with a batch and no bundle). Balances are ERP facts; nothing here reserves stock. The page
+is one statement.
+
+### Access
+
+Both reads are command-role methods: only an **Operator** principal authorized for the site may
+call them, with `GET` only (403 for the Reader role alone, another site's operator, or `POST`). The
+order must pass the detail read's checks (404 for a missing, draft or out-of-site order, identical
+for all cases). The documents are then read server-side without a DocType permission check, since
+the integration roles hold none on Stock Entry, Bin or the stock ledger; the members above are all
+they return. Capabilities name the schemas in `commands.stock_entry_page_schema` and
+`commands.wip_stock_page_schema`.
+
+### Read-model additions
+
+- Each required item of the detail read gains `tracking`: `{has_batch_no, has_expiry_date,
+  has_serial_no}`, the item's live flags.
+- The detail gains `required_items_version`, form **ri1**: `ri1:` and the SHA-256 of the canonical
+  JSON (the EN-02 hash rules) of `{"items": [...]}`, one object per required item in row order with
+  exactly the members `row` (its index), `item_code`, `operation`, `stock_uom`, `required_qty`
+  (exact decimal text), `include_item_in_manufacturing`, `has_batch_no`, `has_expiry_date` and
+  `has_serial_no`. Counters (transferred, consumed, returned) are not members: transfers and
+  outputs do not change it; an edit of a required quantity, a row or an item's tracking does.
+  Material intents carry it and are refused (`required_items_changed`) when it differs. Published
+  vectors: `contracts/examples/required_items_version_vectors.json`.
+- `erp_settings` gains `extra_transfer_percentage` (Manufacturing Settings
+  `transfer_extra_materials_percentage`, reported as the over-production allowance is: truncated,
+  or null when it cannot be expressed), `per_bom_component_check`
+  (`validate_components_quantities_per_bom`), `continuous_consumption` (`material_consumption`)
+  and `cost_from_consumption_entries` (`get_rm_cost_from_consumption_entry`). Option A needs the
+  per-BOM check off, and cost from consumption entries off while continuous consumption is on;
+  Manufacturing checks them before enabling the measured-rows policy.
+
+### Material command types (defined, not executable)
+
+Each is sent inside `command_request.v1` with payload schema `<command type>.v1`; the request
+schema binds each type to its payload schema and definition, and each receipt to its typed result
+and rejection codes.
+
+| Command type | Payload members besides the common ones | Result |
+|---|---|---|
+| `neuradix.erpnext.transfer_material_to_wip` | `source_location` | `{stock_entry, posted_at, source_warehouse, target_warehouse}` |
+| `neuradix.erpnext.return_material_from_wip` | `mode` (`order_return` or `expired_to_quarantine`), `target_location` | `{stock_entry, posted_at, mode, source_warehouse, target_warehouse}` |
+| `neuradix.erpnext.record_material_consumption` | — | `{stock_entry, posted_at, source_warehouse}` |
+
+Common members, all required: `order`, `order_version` (wo1), `required_items_version` (ri1),
+`rows` (1–50 of `{item_code, quantity, uom, lot}`: a positive exact quantity, and a lot code under
+the output lot's pattern or null; an item and lot appear once, else `duplicate_row`),
+`occurred_at` (instant or null) and `deadline`.
+
+Rejection codes. Every type: `erp_validation`, `intent_expired`, `order_cancelled`,
+`order_changed`, `order_not_found`, `order_stopped`, `period_closed`, `precision_exceeded`,
+`required_items_changed`, `unit_mismatch`, `unsupported_order`, `component_not_required`,
+`duplicate_row`, `lot_not_found`, `lot_policy_mismatch`. Transfer adds `insufficient_material`,
+`location_mismatch`, `lot_expired`, `order_closed`, `transfer_above_requirement`; return adds
+`location_mismatch`, `lot_expired`, `lot_not_expired`, `lot_short_in_wip`, `order_not_completed`;
+consumption adds `lot_expired`, `lot_short_in_wip`, `order_closed`.
+
+Remarks prefixes, each followed by ` <key>;`: `Neuradix Manufacturing material transfer`,
+`Neuradix Manufacturing material return`, `Neuradix Manufacturing material consumption` (the
+output's stays `Neuradix Manufacturing output intent`).
+
+### Output payload version 2
+
+`neuradix.erpnext.record_production_output.v2` keeps every version 1 member and adds:
+
+- `material_policy`: `as_configured_in_erp` or `explicit_rows`;
+- `required_items_version`: null under `as_configured_in_erp`, required (ri1) otherwise;
+- `measured_items`: the components the site measures for this order (0–50 distinct names; empty
+  under `as_configured_in_erp`);
+- `consumption`: 0–50 rows of `{item_code, quantity, uom, lot}` from the order's WIP, each of a
+  measured component (empty under `as_configured_in_erp`).
+
+Under `explicit_rows` the companion writes the Manufacture entry's raw-material rows itself: the
+consumption rows for measured components, and every other included component at its BOM share,
+the required quantity × (good + loss) ÷ the order quantity at the stored precision, under both
+backflush bases. Version 2 adds the rejection codes `component_not_measured`,
+`component_not_required`, `consumption_not_recorded`, `consumption_settings_unsupported`,
+`duplicate_row`, `input_lot_expired`, `input_lot_not_found`, `input_lot_policy_mismatch`,
+`lot_short_in_wip`, `required_items_changed` and `unmeasured_batch_component`; the result is
+version 1's. Version 1 stays valid and unchanged.
+
+Size: the 16 KiB bound counts the canonical payload's UTF-8 bytes, so it depends on the names'
+length in bytes, not only the row count. 50 measured items and 50 consumption rows with lot codes
+of the same length fit with ASCII names of about 40 characters (9,422 bytes); they do not fit with
+ASCII names of 140 characters (24,422 bytes), nor with 40-character names in a 3-byte script such
+as CJK (20,822 bytes), and such a request is refused as oversized before any receipt exists
+(tested on the canonical text). 50 rows is therefore a row bound, not a promise that 50 rows
+always fit: Manufacturing must also bound the payload's bytes before it sends. Every material
+result fits the 4 KiB result bound even with 140-character names.
+
+### Operation rules (for increment 2)
+
+- The operation fixes each entry's purpose and warehouses itself; the posting role's rights would
+  allow any Stock Entry purpose. A transfer is Material Transfer for Manufacture from
+  `source_location` to the order's WIP, with explicit rows and lots and no For Quantity. The order
+  return is ERPNext's (`make_stock_return_entry`: the same purpose with `is_return`) from the WIP to
+  `target_location`, only after the order is Completed or Closed. Expired lots go from the WIP to
+  `target_location` (the site's quarantine) as a plain Material Transfer naming the order, since
+  ERPNext refuses an expired lot on the order return. The consumption-only entry is Material
+  Consumption for Manufacture from the WIP with a For Quantity of 1 of the order's unit, which
+  ERPNext requires and which has no output meaning.
+- Transfers, returns, consumption and outputs of one order take the same companion lock key as
+  outputs: `plan:<Production Plan>`, else `order:<Work Order>`. Their deadlock behaviour is run in
+  increment 2.
+
+### Decisions recorded with the contract (14 December 2026)
+
+- Both reads are Operator-only, like the posted-output read: the Reader role keeps the Work Order
+  disclosure alone.
+- `wip_stock` names one warehouse per call; Manufacturing calls it for each WIP warehouse of the
+  site's orders.
+- A plain Material Transfer naming the order is listed as `transfer`: ERPNext keeps the order on
+  that purpose, and the expired-lot route posts one.
+- Rows of an `other` entry (for example a Material Issue that kept the order) are listed with the
+  same withholding.
+
 ## Not implemented
 
 Outside test configurations no method creates, submits, cancels or posts any stock, production
 or accounting document: `record_production_output` and the synthetic test operation are
-registered only where the site configuration enables them for tests. No method cancels or amends
+registered only where the site configuration enables them for tests, and the material command
+types are not registered anywhere (increment 2). No method cancels or amends
 a posted entry. Stock posting, production posting and maintenance synchronization remain `false`
 in capabilities.
 

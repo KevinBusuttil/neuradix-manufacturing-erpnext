@@ -13,6 +13,8 @@ from neuradix_manufacturing_erpnext.integration.constants import (
     SCHEMA_COMMAND_RESULT,
     SCHEMA_FENCE_RESULT,
     SCHEMA_PRODUCTION_OUTPUT,
+    SCHEMA_STOCK_ENTRY_PAGE,
+    SCHEMA_WIP_STOCK_PAGE,
     SCHEMA_WORK_ORDER_DELETION_PAGE,
     SCHEMA_WORK_ORDER_DETAIL,
     SCHEMA_WORK_ORDER_PAGE,
@@ -25,8 +27,8 @@ def describe_capabilities(
     """Scoped Work Order reads and command outcome discovery. Every posting operation is off.
 
     ``command_types`` lists the executable ``{command_type, payload_schema}`` pairs; production
-    sites have none until EN-03. ``erp_settings`` are the site settings output recording depends
-    on (``integration.erp_settings.describe``).
+    sites have none until EN-03. ``erp_settings`` are the site settings output and material
+    recording depend on (``integration.erp_settings.describe``).
     """
     return {
         "schema": SCHEMA_CAPABILITIES,
@@ -51,6 +53,9 @@ def describe_capabilities(
             "outcome_schema": SCHEMA_COMMAND_OUTCOME,
             "fence_schema": SCHEMA_FENCE_RESULT,
             "production_output_schema": SCHEMA_PRODUCTION_OUTPUT,
+            # Material reads (ADR-0012), like the posted-output read: Operator principals only.
+            "stock_entry_page_schema": SCHEMA_STOCK_ENTRY_PAGE,
+            "wip_stock_page_schema": SCHEMA_WIP_STOCK_PAGE,
             "key_scope": COMMAND_KEY_SCOPE,
             "hash": COMMAND_HASH_ALGORITHM,
             "command_types": sorted(

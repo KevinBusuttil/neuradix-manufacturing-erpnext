@@ -1,0 +1,43 @@
+{
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-14T16:48:27.116737-05:00",
+  "items": [
+    {
+      "item_code": "NX-TEST-RM-01",
+      "lots": null,
+      "quantity": "48",
+      "stock_uom": "Kg"
+    },
+    {
+      "item_code": "NX-TEST-RM-02",
+      "lots": null,
+      "quantity": "2.5",
+      "stock_uom": "Kg"
+    },
+    {
+      "item_code": "NX-TEST-RM-LOT",
+      "lots": [
+        {
+          "code": "NXM-2B527502C3",
+          "quantity": "2"
+        }
+      ],
+      "quantity": "2",
+      "stock_uom": "Kg"
+    }
+  ],
+  "next_cursor": null,
+  "page_size": 50,
+  "schema": "neuradix.erpnext.wip_stock_page.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  },
+  "warehouse": "Plant A1 WIP - NXA"
+}

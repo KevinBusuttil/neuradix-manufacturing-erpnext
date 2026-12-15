@@ -1,0 +1,237 @@
+{
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-14T16:48:27.383655-05:00",
+  "items": [
+    {
+      "amended_by": null,
+      "amended_from": null,
+      "erp_purpose": "Material Transfer for Manufacture",
+      "finished_quantity": null,
+      "for_quantity": "0",
+      "kind": "transfer_to_wip",
+      "posted_at": "2026-12-14T16:48:26.111389-05:00",
+      "process_loss_quantity": null,
+      "receipt": null,
+      "rows": [
+        {
+          "item_code": "NX-TEST-RM-01",
+          "lots": null,
+          "quantity": "20",
+          "role": "material",
+          "row": 1,
+          "source": {
+            "in_site": false,
+            "warehouse": null
+          },
+          "stock_uom": "Kg",
+          "target": {
+            "in_site": true,
+            "warehouse": "Plant A1 WIP - NXA"
+          }
+        },
+        {
+          "item_code": "NX-TEST-RM-LOT",
+          "lots": [
+            {
+              "code": "NXM-2B527502C3",
+              "quantity": "12"
+            }
+          ],
+          "quantity": "12",
+          "role": "material",
+          "row": 2,
+          "source": {
+            "in_site": false,
+            "warehouse": null
+          },
+          "stock_uom": "Kg",
+          "target": {
+            "in_site": true,
+            "warehouse": "Plant A1 WIP - NXA"
+          }
+        }
+      ],
+      "state": "submitted",
+      "stock_entry": "MAT-STE-2026-00447",
+      "version": "2026-12-14 16:48:26.107036"
+    },
+    {
+      "amended_by": "MAT-STE-2026-00448-1",
+      "amended_from": null,
+      "erp_purpose": "Material Transfer",
+      "finished_quantity": null,
+      "for_quantity": "0",
+      "kind": "transfer",
+      "posted_at": "2026-12-14T16:48:26.264832-05:00",
+      "process_loss_quantity": null,
+      "receipt": null,
+      "rows": [
+        {
+          "item_code": "NX-TEST-RM-01",
+          "lots": null,
+          "quantity": "1",
+          "role": "material",
+          "row": 1,
+          "source": {
+            "in_site": false,
+            "warehouse": null
+          },
+          "stock_uom": "Kg",
+          "target": {
+            "in_site": true,
+            "warehouse": "Plant A1 WIP - NXA"
+          }
+        }
+      ],
+      "state": "cancelled",
+      "stock_entry": "MAT-STE-2026-00448",
+      "version": "2026-12-14 16:48:26.339740"
+    },
+    {
+      "amended_by": null,
+      "amended_from": "MAT-STE-2026-00448",
+      "erp_purpose": "Material Transfer",
+      "finished_quantity": null,
+      "for_quantity": "0",
+      "kind": "transfer",
+      "posted_at": "2026-12-14T16:48:26.709806-05:00",
+      "process_loss_quantity": null,
+      "receipt": null,
+      "rows": [
+        {
+          "item_code": "NX-TEST-RM-01",
+          "lots": null,
+          "quantity": "1",
+          "role": "material",
+          "row": 1,
+          "source": {
+            "in_site": false,
+            "warehouse": null
+          },
+          "stock_uom": "Kg",
+          "target": {
+            "in_site": true,
+            "warehouse": "Plant A1 WIP - NXA"
+          }
+        }
+      ],
+      "state": "submitted",
+      "stock_entry": "MAT-STE-2026-00448-1",
+      "version": "2026-12-14 16:48:26.705842"
+    },
+    {
+      "amended_by": null,
+      "amended_from": null,
+      "erp_purpose": "Manufacture",
+      "finished_quantity": "10",
+      "for_quantity": "10",
+      "kind": "output",
+      "posted_at": "2026-12-14T16:48:26.942133-05:00",
+      "process_loss_quantity": "0",
+      "receipt": {
+        "command_type": "neuradix.erpnext.record_production_output",
+        "key": "cf5d0922-6fe1-459f-afb1-db17829e6267"
+      },
+      "rows": [
+        {
+          "item_code": "NX-TEST-RM-01",
+          "lots": null,
+          "quantity": "20",
+          "role": "material",
+          "row": 1,
+          "source": {
+            "in_site": true,
+            "warehouse": "Plant A1 WIP - NXA"
+          },
+          "stock_uom": "Kg",
+          "target": null
+        },
+        {
+          "item_code": "NX-TEST-RM-LOT",
+          "lots": [
+            {
+              "code": "NXM-2B527502C3",
+              "quantity": "10"
+            }
+          ],
+          "quantity": "10",
+          "role": "material",
+          "row": 2,
+          "source": {
+            "in_site": true,
+            "warehouse": "Plant A1 WIP - NXA"
+          },
+          "stock_uom": "Kg",
+          "target": null
+        },
+        {
+          "item_code": "NX-TEST-FG-MAT",
+          "lots": null,
+          "quantity": "10",
+          "role": "finished",
+          "row": 3,
+          "source": null,
+          "stock_uom": "Kg",
+          "target": {
+            "in_site": true,
+            "warehouse": "Plant A1 FG - NXA"
+          }
+        }
+      ],
+      "state": "submitted",
+      "stock_entry": "MAT-STE-2026-00449",
+      "version": "2026-12-14 16:48:26.937621"
+    },
+    {
+      "amended_by": null,
+      "amended_from": null,
+      "erp_purpose": "Material Transfer for Manufacture",
+      "finished_quantity": null,
+      "for_quantity": "0",
+      "kind": "return_from_wip",
+      "posted_at": "2026-12-14T16:48:27.239769-05:00",
+      "process_loss_quantity": null,
+      "receipt": null,
+      "rows": [
+        {
+          "item_code": "NX-TEST-RM-LOT",
+          "lots": [
+            {
+              "code": "NXM-2B527502C3",
+              "quantity": "2"
+            }
+          ],
+          "quantity": "2",
+          "role": "material",
+          "row": 1,
+          "source": {
+            "in_site": true,
+            "warehouse": "Plant A1 WIP - NXA"
+          },
+          "stock_uom": "Kg",
+          "target": {
+            "in_site": false,
+            "warehouse": null
+          }
+        }
+      ],
+      "state": "submitted",
+      "stock_entry": "MAT-STE-2026-00450",
+      "version": "2026-12-14 16:48:27.234375"
+    }
+  ],
+  "next_cursor": null,
+  "page_size": 50,
+  "schema": "neuradix.erpnext.stock_entry_page.v1",
+  "site": {
+    "company": "NX Test Alpha Manufacturing Ltd",
+    "root_warehouse": "Plant A1 - NXA",
+    "site_id": "NXT-A1"
+  },
+  "source": {
+    "erp_time_zone": "America/New_York",
+    "instance": "test.localhost",
+    "system": "erpnext"
+  },
+  "work_order": "MFG-WO-2026-00801"
+}

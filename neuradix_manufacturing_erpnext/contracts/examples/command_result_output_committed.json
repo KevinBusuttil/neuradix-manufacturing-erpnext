@@ -1,35 +1,35 @@
 {
-  "contract_version": "0.6.0-draft",
-  "generated_at": "2026-12-08T08:02:07.317062-05:00",
-  "key": "e8ed42aa-8af6-483b-9897-27df07f7f7f8",
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-14T16:49:01.491457-05:00",
+  "key": "d5370d6b-718f-432f-8d4c-fd73c282d521",
   "outcome": "committed",
   "receipt": {
     "applied_generation": 1,
     "command_type": "neuradix.erpnext.record_production_output",
     "fenced_through": null,
-    "key": "e8ed42aa-8af6-483b-9897-27df07f7f7f8",
+    "key": "d5370d6b-718f-432f-8d4c-fd73c282d521",
     "native_refs": [
       {
         "doctype": "Stock Entry",
-        "name": "MAT-STE-2026-00079"
+        "name": "MAT-STE-2026-00483"
       }
     ],
     "origin": {
-      "command_id": "ce9b1af6-2031-4587-af22-41493c964268",
-      "correlation_id": "72d51d7d-4e6f-4802-834f-8a79e2b4efe8",
-      "receipt_id": "8a8293e9-89c6-4ec1-abee-2d666bc5fa83",
-      "submitted_by": "8fb12664-59e9-4594-ab75-63c87544834d"
+      "command_id": "59f89718-f875-4db4-9399-f7f14689176c",
+      "correlation_id": "742dcfe2-5eef-4f22-aced-0d3bd3b6c3de",
+      "receipt_id": "d7001cd4-67e2-4f2b-86e2-546bda4d414c",
+      "submitted_by": "9d06c2e3-6e25-4c8d-92a1-91cd9e2ce311"
     },
-    "payload_hash": "sha256:621dcf0530f665a7258c0e02f4a99226f01c1f701a9ca61bfd4a267d775a2952",
+    "payload_hash": "sha256:c33e48fc691e2197f9b4693a87480f064353c49302028fab568b4c604566149a",
     "payload_schema": "neuradix.erpnext.record_production_output.v1",
-    "recorded_at": "2026-12-08T08:02:07.310424-05:00",
+    "recorded_at": "2026-12-14T16:49:01.482759-05:00",
     "rejection_code": null,
     "result": {
       "batch": null,
       "finished_quantity": "2",
-      "posted_at": "2026-12-08T08:02:07.223738-05:00",
+      "posted_at": "2026-12-14T16:49:01.363802-05:00",
       "process_loss_quantity": "0",
-      "stock_entry": "MAT-STE-2026-00079",
+      "stock_entry": "MAT-STE-2026-00483",
       "target_warehouse": "Plant A1 FG - NXA"
     },
     "site_id": "NXT-A1",

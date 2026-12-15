@@ -25,6 +25,9 @@ RM_ITEM_2 = "NX-TEST-RM-02"
 # Output posting (EN-03): a batch-tracked finished item with an expiry derived from shelf life.
 LOT_ITEM = "NX-TEST-FG-LOT"
 LOT_SHELF_LIFE_DAYS = 30
+# Material reads (ADR-0012): a finished item whose BOM has an untracked and a batch component.
+MATERIAL_FG_ITEM = "NX-TEST-FG-MAT"
+RM_LOT_ITEM = "NX-TEST-RM-LOT"
 OPERATION = "NX Test Blending"
 WORKSTATION = "NX Test Blender"
 
@@ -168,6 +171,81 @@ def ensure_posting_fixtures(stock="100000"):
     frappe.db.commit()
     for user in POSTER_USERS:
         frappe.clear_cache(user=user)
+
+
+def ensure_material_fixtures():
+    """The posting fixtures plus a batch- and expiry-tracked component and its BOM; commits."""
+    ensure_posting_fixtures()
+    ensure_item(RM_LOT_ITEM, "NX Test Batch Powder", batch=True)
+    ensure_item(MATERIAL_FG_ITEM, "NX Test Measured Blend")
+    ensure_bom(ALPHA, [(RM_ITEM, "2"), (RM_LOT_ITEM, "1")], item=MATERIAL_FG_ITEM)
+    frappe.db.commit()
+
+
+def receive_lot(company, item_code, qty, code):
+    """A new batch ``code`` of ``item_code`` made today, received into the company's Stores."""
+    frappe.get_doc(
+        {
+            "doctype": "Batch",
+            "batch_id": code,
+            "item": item_code,
+            "manufacturing_date": now_datetime().date(),
+        }
+    ).insert()
+    entry = frappe.get_doc(
+        {
+            "doctype": "Stock Entry",
+            "stock_entry_type": "Material Receipt",
+            "purpose": "Material Receipt",
+            "company": company.name,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": flt(qty),
+                    "t_warehouse": company.warehouse("Stores"),
+                    "basic_rate": 10,
+                    "uom": UOM,
+                    "conversion_factor": 1,
+                    "use_serial_batch_fields": 1,
+                    "batch_no": code,
+                }
+            ],
+        }
+    )
+    entry.insert()
+    entry.submit()
+    return entry
+
+
+def stock_entry(company, purpose, rows, work_order=None, **header):
+    """A submitted Stock Entry with explicit rows ``(item, qty, source, target, batch)``."""
+    entry = frappe.get_doc(
+        {
+            "doctype": "Stock Entry",
+            "stock_entry_type": purpose,
+            "purpose": purpose,
+            "company": company.name,
+            "work_order": work_order,
+            "fg_completed_qty": 0,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": flt(qty),
+                    "s_warehouse": source,
+                    "t_warehouse": target,
+                    "uom": UOM,
+                    "conversion_factor": 1,
+                    "use_serial_batch_fields": int(bool(batch)),
+                    "batch_no": batch,
+                }
+                for item_code, qty, source, target, batch in rows
+            ],
+            **header,
+        }
+    )
+    entry.insert()
+    entry.submit()
+    return entry
 
 
 def ensure_stock(company, item_code, minimum):

@@ -1,6 +1,6 @@
 {
-  "contract_version": "0.6.0-draft",
-  "generated_at": "2026-12-08T08:01:33.265055-05:00",
+  "contract_version": "0.7.0-draft",
+  "generated_at": "2026-12-14T16:49:03.995805-05:00",
   "schema": "neuradix.erpnext.work_order_detail.v1",
   "site": {
     "company": "NX Test Alpha Manufacturing Ltd",
@@ -20,10 +20,10 @@
     "bom_no": "BOM-NX-TEST-FG-01-001",
     "bom_process_loss_percentage": "0",
     "company": "NX Test Alpha Manufacturing Ltd",
-    "created_at": "2026-12-08T08:01:31.479706-05:00",
+    "created_at": "2026-12-14T16:49:02.595311-05:00",
     "erp_status": "Not Started",
     "expected_delivery_date": null,
-    "fingerprint": "wo1:4cc143c5e1459a75ae1229680ee47195386254c5a4d5b0f7c83a39680c376634",
+    "fingerprint": "wo1:4377de346e3a6d474cb67d389290cd10f416b7a843dac225ac04d0aa9fd08b24",
     "from_wip_warehouse": false,
     "has_batch_no": false,
     "has_serial_no": false,
@@ -35,8 +35,8 @@
       "shelf_life_in_days": 0
     },
     "lifecycle": "submitted",
-    "modified_at": "2026-12-08T08:01:31.556185-05:00",
-    "name": "MFG-WO-2026-00219",
+    "modified_at": "2026-12-14T16:49:02.619620-05:00",
+    "name": "MFG-WO-2026-00861",
     "operations": [
       {
         "actual_end_at": null,
@@ -63,11 +63,11 @@
       "planned": "7.25",
       "process_loss_percentage": "0",
       "remaining": "7.25",
-      "row": "v5hu4hbgm7",
+      "row": "qogcd6i7qs",
       "row_type": "production_plan_item"
     },
-    "planned_end_at": "2026-12-08T12:33:23.936427-05:00",
-    "planned_start_at": "2026-12-08T08:01:31.436427-05:00",
+    "planned_end_at": "2026-12-14T21:20:55.050113-05:00",
+    "planned_start_at": "2026-12-14T16:49:02.550113-05:00",
     "production_item": {
       "item_code": "NX-TEST-FG-01",
       "item_name": "NX Test Finished Blend"
@@ -81,7 +81,7 @@
     },
     "references": {
       "material_request": null,
-      "production_plan": "MFG-PP-2026-00012",
+      "production_plan": "MFG-PP-2026-00053",
       "project": null,
       "sales_order": null
     },
@@ -100,9 +100,15 @@
         },
         "row": 1,
         "source_warehouse": "Stores - NXA",
-        "stock_uom": "Kg"
+        "stock_uom": "Kg",
+        "tracking": {
+          "has_batch_no": false,
+          "has_expiry_date": false,
+          "has_serial_no": false
+        }
       }
     ],
+    "required_items_version": "ri1:53a246309e4496c8e211c99b385a617bacf2d5a95679656a55fdacefca777b2b",
     "skip_transfer": false,
     "status": "not_started",
     "stock_uom": "Kg",
@@ -110,7 +116,7 @@
     "track_semi_finished_goods": false,
     "transfer_material_against": "work_order",
     "use_multi_level_bom": true,
-    "version": "2026-12-08 08:01:31.556185",
+    "version": "2026-12-14 16:49:02.619620",
     "warehouses": {
       "fg": "Plant A1 FG - NXA",
       "scrap": null,

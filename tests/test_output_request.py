@@ -69,7 +69,7 @@ class OutputRequestTests(unittest.TestCase):
     def schema_accepts(self, payload):
         request = {
             "schema": "neuradix.erpnext.command_request.v1",
-            "contract_version": "0.6.0-draft",
+            "contract_version": "0.7.0-draft",
             "key": "0190a6f2-7c1e-7b3a-9f00-1d2e3f4051aa",
             "generation": 1,
             "site": "NXT-A1",
@@ -184,15 +184,20 @@ class OutputRequestTests(unittest.TestCase):
         def walk(node):
             if isinstance(node, dict):
                 for key, value in node.items():
-                    if key == "code" and isinstance(value, dict) and "pattern" in value:
-                        patterns.append(value["pattern"])
+                    if key in ("code", "lot") and isinstance(value, dict):
+                        # A lot code (output lot) or a material row's nullable lot.
+                        for option in [value, *value.get("anyOf", [])]:
+                            if "pattern" in option:
+                                patterns.append(option["pattern"])
                     walk(value)
             elif isinstance(node, list):
                 for value in node:
                     walk(value)
 
         walk(schema)
-        self.assertEqual(patterns, [LOT_CODE_PATTERN])
+        # Output payload versions 1 and 2, and the material row.
+        self.assertEqual(set(patterns), {LOT_CODE_PATTERN})
+        self.assertGreaterEqual(len(patterns), 3)
 
     def test_impossible_instants_are_refused(self):
         # The schema states format date-time; its pattern alone admits these.
