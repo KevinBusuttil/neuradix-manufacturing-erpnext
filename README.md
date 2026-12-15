@@ -14,8 +14,9 @@ its first two increments:
 increment 1 specifies it (contract `0.5.0-draft`) and increment 2 implements the posting, the
 Poster role and the posted-output read (contract `0.6.0-draft`), registered only on test
 configurations. ADR-0012's increment 1 (contract `0.7.0-draft`, merged) adds Operator
-reads of an order's stock entries and of WIP stock and defines the material command types, which
-no site lists yet. Production sites list no command type; stock posting, production posting and
+reads of an order's stock entries and of WIP stock and defines the material command types; its
+increment 2 (merged) makes them and output payload version 2 executable, registered only on test
+configurations. Production sites list no command type; stock posting, production posting and
 maintenance synchronization are declared unavailable. No machine control is implemented.
 **Targets Frappe/ERPNext v16 only** (Kevin's explicit decision, 29 November 2026): qualified on
 Frappe v16.61.0 / ERPNext v16.61.0 (EN-01 merged with wire contract `0.3.0-draft`); v15 is not

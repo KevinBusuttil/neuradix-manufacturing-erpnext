@@ -1,8 +1,10 @@
 # Current status and compatibility
 
-Updated: **15 December 2026** (ADR-0012 increment 2 built, below, not merged: the material
-operations and output payload version 2 on test configurations only, contract still
-`0.7.0-draft`. Earlier that day Kevin selected it, the material operations on
+Updated: **15 December 2026** (at Kevin's request PR #17, ADR-0012 increment 2, below, merged at
+`1a17c1f`, with Manufacturing PR #46; post-merge CI run 49575040702 passed: package and
+frappe-site. Each merge commit holds its head's tree, and the automated Codex review of each head
+found nothing. Increment 2 was built that day: the material operations and output payload
+version 2 on test configurations only, contract still `0.7.0-draft`. Earlier that day Kevin selected it, the material operations on
 test configurations only: 50 material rows and the 16 KiB canonical UTF-8 payload are enforced
 independently, the 4 KiB result bound kept, and an oversized payload is refused before any receipt
 or posting, never truncated or split; return and quarantine warehouses are configured per site,
@@ -45,12 +47,12 @@ or certified by this decision.
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
 | Durable transactional command receipts | Implemented (EN-02, merged in PR #5): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
 | ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`) and increment 2 (contract `0.6.0-draft`: posting and the posted-output read, registered only on test configurations) merged; disabled elsewhere (`post_stock`/`post_production` false) |
-| Material inputs (ADR-0012) | Increment 1 merged (PR #15): contract `0.7.0-draft` with the Operator reads of an order's stock entries and of WIP stock, implemented. Increment 2 built, not merged: the four material command types and output payload version 2, executable only where the site config sets `allow_tests` and `neuradix_enable_material_posting` (version 2 also the output flag); `post_stock`/`post_production` stay false |
+| Material inputs (ADR-0012) | Increment 1 merged (PR #15): contract `0.7.0-draft` with the Operator reads of an order's stock entries and of WIP stock, implemented. Increment 2 merged (PR #17): the four material command types and output payload version 2, executable only where the site config sets `allow_tests` and `neuradix_enable_material_posting` (version 2 also the output flag); `post_stock`/`post_production` stay false |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
 
-## ADR-0012 increment 2: material operations on test configurations (15 December 2026; not merged)
+## ADR-0012 increment 2: material operations on test configurations (15 December 2026; merged in PR #17 at `1a17c1f`)
 
 Record: [validation](validation/adr-0012-increment-2-2026-12-15.md); rules in the
 [API contract](api-contract.md) (operation rules and output version 2). Contract unchanged at
