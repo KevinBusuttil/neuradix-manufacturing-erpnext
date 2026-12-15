@@ -72,7 +72,8 @@ Record: [validation](validation/adr-0012-increment-2-2026-12-15.md); rules in th
   that fails with its fix removed (11 mutations).
 - **Evidence**: `test_material_posting` 38 tests and `test_material_bounds` 7, all passing; fast
   suite 89 OK; schema check clean; full real-site suite on the final code (`5b5cf07`): 208 tests,
-  OK.
+  OK; with the CI-found fixture fix (`a1d7ddf`) and MariaDB's snapshot isolation on, as in CI: 208
+  tests, OK.
 - **Remaining**: per-order entitlement in a shared WIP is Manufacturing's (increment 3); a
   quarantine move does not reduce what the order may return; Kevin may relax the conservative
   choices listed in the record.
