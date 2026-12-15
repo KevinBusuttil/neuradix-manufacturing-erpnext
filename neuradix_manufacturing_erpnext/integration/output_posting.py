@@ -82,7 +82,8 @@ ORDER_COLUMNS = """
     CAST(qty AS CHAR) AS qty, wip_warehouse, fg_warehouse, source_warehouse, scrap_warehouse,
     use_multi_level_bom, skip_transfer, transfer_material_against, has_serial_no, has_batch_no,
     creation, from_wip_warehouse, track_semi_finished_goods, production_plan,
-    subcontracting_inward_order, reserve_stock
+    subcontracting_inward_order, reserve_stock, allow_alternative_item,
+    CAST(produced_qty AS CHAR) AS produced_qty, CAST(process_loss_qty AS CHAR) AS process_loss_qty
 """
 
 

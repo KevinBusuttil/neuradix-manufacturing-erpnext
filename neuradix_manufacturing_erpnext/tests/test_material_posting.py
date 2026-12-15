@@ -19,6 +19,8 @@ import contextlib
 import copy
 import json
 import os
+import threading
+import time
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -682,6 +684,8 @@ class TestMaterialPosting(RealSiteTestCase):
                 lambda name: frappe.get_doc("Work Order", name).cancel(),
             ),
             ("unsupported_order", self.order(skip_transfer=True), None),
+            # ERPNext would split a backflush over alternatives no material row names.
+            ("unsupported_order", self.order(allow_alternative_item=1), None),
             (
                 "unsupported_order",
                 self.order(item=fx.FG_ITEM, transfer_material_against="Job Card"),
@@ -873,6 +877,74 @@ class TestMaterialPosting(RealSiteTestCase):
             order_name,
         )
 
+    def test_a_return_never_lands_in_another_orders_wip(self):
+        """A site location that has become another submitted order's WIP is refused as a target,
+        as it is as a transfer's source: material moves between orders only by a return and a
+        transfer."""
+        self.surplus_allowed()
+        order_name, code = self.stocked_order(qty="2", rm="4", lot_qty="3")
+        self.posted(self.output(order_name, "2", [row(fx.RM_LOT_ITEM, "2", code)]))
+        company, plant = fx.SITES[fx.SITE_A1]
+        another_wip = fx.ensure_warehouse(company, f"{plant} WIP Line 2", company.warehouse(plant))
+        self.order(qty="1", wip_warehouse=another_wip)
+        self.committed_setting(SITE_DOCTYPE, "return_warehouse", another_wip, name=fx.SITE_A1)
+        lot_row = [row(fx.RM_LOT_ITEM, "1", code)]
+        self.assert_refused(
+            self.give_back(order_name, lot_row, target_location=another_wip),
+            "location_mismatch",
+            order_name,
+        )
+        self.committed_setting(SITE_DOCTYPE, "return_warehouse", RETURNS, name=fx.SITE_A1)
+        self.committed_setting(SITE_DOCTYPE, "quarantine_warehouse", another_wip, name=fx.SITE_A1)
+        self.expire(code)
+        self.assert_refused(
+            self.give_back(
+                order_name, lot_row, mode="expired_to_quarantine", target_location=another_wip
+            ),
+            "location_mismatch",
+            order_name,
+        )
+        self.assertEqual((self.balance(WIP, code), self.balance(another_wip, code)), (1, 0))
+
+    def test_a_lot_whose_expiry_moves_while_its_quarantine_waits_stays_in_the_wip(self):
+        """ERPNext checks no expiry on the plain transfer to quarantine, so the companion checks
+        it before the lock and again after submit with the lot's row locked. Here an ERP user
+        moves the lot's expiry into the future while the move is being built."""
+        self.surplus_allowed()
+        order_name, code = self.stocked_order(qty="2", rm="4", lot_qty="3")
+        self.posted(self.output(order_name, "2", [row(fx.RM_LOT_ITEM, "2", code)]))
+        self.expire(code)
+        before = len(self.entries(order_name))
+        move = self.give_back(
+            order_name,
+            [row(fx.RM_LOT_ITEM, "1", code)],
+            mode="expired_to_quarantine",
+            target_location=QUARANTINE,
+        )
+        entered, release = [], threading.Event()
+        build = material_posting._build
+
+        def held(*args):
+            entered.append(True)
+            release.wait(top.GATE_SECONDS)
+            return build(*args)
+
+        with patch.object(material_posting, "_build", side_effect=held):
+            thread = self.start_post(move)
+            deadline_at = time.monotonic() + top.GATE_SECONDS
+            while not entered and time.monotonic() < deadline_at:
+                time.sleep(0.05)
+            self.assertEqual(entered, [True])
+            frappe.db.rollback()
+            frappe.db.set_value("Batch", code, "expiry_date", add_days(nowdate(), 30))
+            frappe.db.commit()
+            release.set()
+            answer = thread.result()
+        receipt = self.rejected(answer, "lot_not_expired")
+        self.assertEqual((receipt["result"], receipt["native_refs"]), (None, []))
+        self.assertEqual(len(self.entries(order_name)), before)
+        self.assertEqual((self.balance(WIP, code), self.balance(QUARANTINE, code)), (1, 0))
+
     def test_the_sites_material_locations_lie_inside_its_subtree(self):
         for label, values in (
             ("outside", {"return_warehouse": fx.ALPHA.warehouse("Stores")}),
@@ -994,6 +1066,132 @@ class TestMaterialPosting(RealSiteTestCase):
         self.assertEqual(ledger[(fx.MATERIAL_FG_ITEM, FG, None)], (3.0, 119.0))
         state = self.order_state(order_name)
         self.assertEqual((state.status, state.produced_qty), ("In Process", 3))
+
+    def thirds_order(self):
+        """An order of 3 from a BOM made for 3 units, with one fresh lot and all its material in
+        the WIP: a unit's share is 2/3 Kg of the untracked powder and 1/3 of the counted part."""
+        order_name = self.order(qty="3", item=fx.THIRDS_FG_ITEM)
+        code = self.lot("3")
+        self.posted(
+            self.transfer(
+                order_name,
+                [
+                    row(fx.RM_ITEM, "2"),
+                    row(fx.RM_LOT_ITEM, "3", code),
+                    row(fx.RM_WHOLE_ITEM, "1", uom=fx.WHOLE_UOM),
+                ],
+            )
+        )
+        return order_name, code
+
+    def shares(self, entry_name):
+        """``{item: qty}`` of an output's backflushed (untracked) raw-material rows."""
+        return {
+            item.item_code: flt(item.qty)
+            for item in self.entry(entry_name).items
+            if item.s_warehouse and item.item_code in (fx.RM_ITEM, fx.RM_WHOLE_ITEM)
+        }
+
+    def unit_output(self, order_name, code):
+        return self.output(order_name, "1", [row(fx.RM_LOT_ITEM, "1", code)])
+
+    def test_bom_shares_add_up_over_partial_outputs_without_drift(self):
+        """Each output's share is the order's cumulative share less the share before it.
+        Rounded on its own, 2/3 Kg would post 0.667 three times (2.001 Kg against the 2 Kg the BOM
+        requires) and a third of a whole unit would round to 0 every time, so the part would
+        never be consumed."""
+        order_name, code = self.thirds_order()
+        before = self.balance(WIP, item=fx.RM_WHOLE_ITEM)
+        posted = [
+            self.shares(self.posted(self.unit_output(order_name, code))["stock_entry"])
+            for _ in range(3)
+        ]
+        self.assertEqual(
+            posted,
+            [
+                {fx.RM_ITEM: 0.667},
+                {fx.RM_ITEM: 0.666, fx.RM_WHOLE_ITEM: 1.0},
+                {fx.RM_ITEM: 0.667},
+            ],
+        )
+        counters = self.counters(order_name)
+        self.assertEqual((counters[fx.RM_ITEM][1], counters[fx.RM_WHOLE_ITEM][1]), (2.0, 1.0))
+        self.assertEqual(self.balance(WIP, item=fx.RM_WHOLE_ITEM), before - 1)
+        self.assertEqual(self.order_state(order_name).status, "Completed")
+
+    def test_concurrent_outputs_on_one_order_plan_their_shares_under_the_lock(self):
+        """The second output plans its shares, then waits on the order's lock while the first
+        posts; under the lock it plans them again from the first's quantities, so both commit
+        and the shares still add up."""
+        order_name, code = self.thirds_order()
+        outputs = [self.unit_output(order_name, code) for _ in range(2)]
+        entered, release = [], threading.Event()
+        build = output_posting._build_entry
+
+        def held(context, order, intent, batch):
+            entered.append(order.name)
+            if len(entered) == 1:
+                release.wait(top.GATE_SECONDS)
+            return build(context, order, intent, batch)
+
+        with patch.object(output_posting, "_build_entry", side_effect=held):
+            holder = self.start_post(outputs[0])
+            deadline_at = time.monotonic() + top.GATE_SECONDS
+            while not entered and time.monotonic() < deadline_at:
+                time.sleep(0.05)
+            self.assertEqual(entered, [order_name])
+            waiter = self.start_post(outputs[1])
+            time.sleep(1.5)
+            self.assertEqual(entered, [order_name])  # the waiter waits on the order's lock
+            release.set()
+            answers = [holder.result(), waiter.result()]
+        posted = [
+            self.shares(self.committed(answer)["result"]["stock_entry"]) for answer in answers
+        ]
+        self.assertEqual(posted, [{fx.RM_ITEM: 0.667}, {fx.RM_ITEM: 0.666, fx.RM_WHOLE_ITEM: 1.0}])
+
+    def test_an_output_whose_order_changes_after_its_shares_are_planned_is_retryable(self):
+        """An ERP user's entry takes no companion lock. Here the first output is cancelled in the
+        ERP after the second planned its shares under the lock and before it submits: the second
+        answers retryable with nothing recorded, and the resend plans from the order as it then
+        stands."""
+        order_name, code = self.thirds_order()
+        first = self.posted(self.unit_output(order_name, code))["stock_entry"]
+        second = self.unit_output(order_name, code)
+        sites_path = os.path.join(frappe.utils.get_bench_path(), "sites")
+        cancelled = {}
+        apply = material_posting.ExplicitRows.apply
+
+        def erp_user_cancels():
+            frappe.init(site=self.site_name, sites_path=sites_path)
+            frappe.connect()
+            try:
+                frappe.set_user("Administrator")
+                frappe.get_doc("Stock Entry", first).cancel()
+                frappe.db.commit()
+                cancelled["entry"] = first
+            except Exception as exc:
+                frappe.db.rollback()
+                cancelled["error"] = repr(exc)
+            finally:
+                frappe.destroy()
+
+        def planned_then_cancelled(plan, entry):
+            apply(plan, entry)
+            if not cancelled:
+                worker = threading.Thread(target=erp_user_cancels, daemon=True)
+                worker.start()
+                worker.join(60)
+
+        with patch.object(material_posting.ExplicitRows, "apply", planned_then_cancelled):
+            self.error(self.post(second), 503, "CommandRetryable")
+        self.assertEqual(cancelled, {"entry": first})
+        frappe.db.rollback()
+        self.assertFalse(frappe.db.exists(RECEIPT_DOCTYPE, second["key"]))
+        self.assertEqual(self.order_state(order_name).produced_qty, 0)
+        resent = self.shares(self.posted(second)["stock_entry"])
+        self.assertEqual(resent, {fx.RM_ITEM: 0.667})  # the first unit's shares again
+        self.assertEqual(self.order_state(order_name).produced_qty, 1)
 
     # Reliability ------------------------------------------------------------------------------
 

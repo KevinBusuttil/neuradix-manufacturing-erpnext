@@ -28,6 +28,11 @@ LOT_SHELF_LIFE_DAYS = 30
 # Material reads (ADR-0012): a finished item whose BOM has an untracked and a batch component.
 MATERIAL_FG_ITEM = "NX-TEST-FG-MAT"
 RM_LOT_ITEM = "NX-TEST-RM-LOT"
+# Output version 2's BOM shares: a BOM made for 3 units, so a unit's share is a third, with a
+# component counted in a whole-number unit.
+WHOLE_UOM = "NX Whole Unit"
+RM_WHOLE_ITEM = "NX-TEST-RM-WHOLE"
+THIRDS_FG_ITEM = "NX-TEST-FG-THIRDS"
 OPERATION = "NX Test Blending"
 WORKSTATION = "NX Test Blender"
 
@@ -184,6 +189,15 @@ def ensure_material_fixtures():
     ensure_item(RM_LOT_ITEM, "NX Test Batch Powder", batch=True)
     ensure_item(MATERIAL_FG_ITEM, "NX Test Measured Blend")
     ensure_bom(ALPHA, [(RM_ITEM, "2"), (RM_LOT_ITEM, "1")], item=MATERIAL_FG_ITEM)
+    ensure_uom(WHOLE_UOM, whole=True)
+    ensure_item(RM_WHOLE_ITEM, "NX Test Counted Part", uom=WHOLE_UOM)
+    ensure_item(THIRDS_FG_ITEM, "NX Test Thirds Blend")
+    ensure_bom(
+        ALPHA,
+        [(RM_ITEM, "2"), (RM_LOT_ITEM, "3"), (RM_WHOLE_ITEM, "1", WHOLE_UOM)],
+        item=THIRDS_FG_ITEM,
+        quantity=3,
+    )
     frappe.db.commit()
 
 
@@ -202,7 +216,7 @@ def ensure_material_posting_fixtures(stock="100000"):
     ensure_site_locations(
         SITE_A1, site_warehouse(SITE_A1, RETURNS), site_warehouse(SITE_A1, QUARANTINE)
     )
-    for item_code in (RM_ITEM, RM_ITEM_2):
+    for item_code in (RM_ITEM, RM_ITEM_2, RM_WHOLE_ITEM):
         ensure_stock(company, item_code, stock, warehouse=site_warehouse(SITE_A1, STORES))
     frappe.db.commit()
 
@@ -306,7 +320,7 @@ def ensure_stock(company, item_code, minimum, warehouse=None):
                     "qty": flt(minimum) - current,
                     "t_warehouse": warehouse,
                     "basic_rate": 10,
-                    "uom": UOM,
+                    "uom": frappe.db.get_value("Item", item_code, "stock_uom") or UOM,
                     "conversion_factor": 1,
                 }
             ],
@@ -316,11 +330,13 @@ def ensure_stock(company, item_code, minimum, warehouse=None):
     entry.submit()
 
 
-def ensure_uom(name):
+def ensure_uom(name, whole=False):
     if not frappe.db.exists("UOM", name):
-        frappe.get_doc({"doctype": "UOM", "uom_name": name, "must_be_whole_number": 0}).insert()
+        frappe.get_doc(
+            {"doctype": "UOM", "uom_name": name, "must_be_whole_number": int(whole)}
+        ).insert()
     else:
-        frappe.db.set_value("UOM", name, "must_be_whole_number", 0)
+        frappe.db.set_value("UOM", name, "must_be_whole_number", int(whole))
 
 
 def ensure_company(company):
@@ -368,7 +384,7 @@ def ensure_site(site_id, company, root):
     ).insert()
 
 
-def ensure_item(code, item_name, batch=False):
+def ensure_item(code, item_name, batch=False, uom=UOM):
     if frappe.db.exists("Item", code):
         return
     group = "Products" if frappe.db.exists("Item Group", "Products") else "All Item Groups"
@@ -377,7 +393,7 @@ def ensure_item(code, item_name, batch=False):
         "item_code": code,
         "item_name": item_name,
         "item_group": group,
-        "stock_uom": UOM,
+        "stock_uom": uom,
         "is_stock_item": 1,
         "include_item_in_manufacturing": 1,
         "valuation_rate": 10,
@@ -412,7 +428,10 @@ def boms(company, item=FG_ITEM):
     )
 
 
-def ensure_bom(company, materials, index=1, default=True, with_operation=False, item=FG_ITEM):
+def ensure_bom(
+    company, materials, index=1, default=True, with_operation=False, item=FG_ITEM, quantity=1
+):
+    """A submitted BOM of ``quantity`` units; ``materials`` are (item, qty) or (item, qty, uom)."""
     existing = boms(company, item)
     if len(existing) >= index:
         return existing[index - 1]
@@ -422,15 +441,18 @@ def ensure_bom(company, materials, index=1, default=True, with_operation=False, 
             "item": item,
             "company": company.name,
             "currency": "USD",
-            "quantity": 1,
+            "quantity": quantity,
             "is_active": 1,
             "is_default": int(default),
             "with_operations": int(with_operation),
             "rm_cost_as_per": "Valuation Rate",
         }
     )
-    for item_code, qty in materials:
-        bom.append("items", {"item_code": item_code, "qty": flt(qty), "uom": UOM, "rate": 10})
+    for item_code, qty, *uom in materials:
+        bom.append(
+            "items",
+            {"item_code": item_code, "qty": flt(qty), "uom": uom[0] if uom else UOM, "rate": 10},
+        )
     if with_operation:
         bom.append(
             "operations",

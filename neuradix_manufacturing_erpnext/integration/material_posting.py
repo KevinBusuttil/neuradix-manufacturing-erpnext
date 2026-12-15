@@ -31,12 +31,13 @@ Order of work, inside the command layer's READ COMMITTED transaction and effect 
 2. The companion's lock row, the same key as an output's (``plan:``/``order:``), before any ERP row.
 3. The entry: inserted and submitted; ERPNext's refusals map to the type's codes.
 4. Checks after submit under the order's row lock: status, wo1, ri1, the supported flags, a
-   transfer's per-component allowance as the order now stands, the posted header and rows exactly
-   as planned, and the deadline.
+   transfer's per-component allowance as the order now stands, a quarantine move's lots still
+   expired, the posted header and rows exactly as planned, and the deadline.
 
 Per-order, item and lot entitlement in a shared WIP is Manufacturing's (ADR-0012 M6, increment 3):
-the companion checks only what the warehouse holds. ERPNext does not check a lot's expiry on a
-consumption entry or a plain transfer, so the companion does.
+the companion checks only what the warehouse holds. ERPNext refuses an expired lot on every entry
+here except the plain transfer to quarantine, which moves only expired lots: there the companion
+alone checks expiry, before the lock and again after submit with the lot's row locked.
 """
 
 from collections import Counter
@@ -289,7 +290,12 @@ def _check_required_items(order, version):
 
 
 def _check_order_supported(order):
-    """Orders whose material moves through the WIP by Work Order (not Job Card or reservation)."""
+    """Orders whose material moves through the WIP by Work Order (not Job Card or reservation).
+
+    Orders that allow alternative items are refused too: ERPNext splits a backflush over the
+    alternatives transferred against the order, which no material row names (ADR-0012 excludes
+    substitutions).
+    """
     if (
         order.track_semi_finished_goods
         or order.subcontracting_inward_order
@@ -297,6 +303,7 @@ def _check_order_supported(order):
         or not order.wip_warehouse
         or order.transfer_material_against == "Job Card"
         or order.reserve_stock
+        or order.allow_alternative_item
     ):
         reject("unsupported_order")
 
@@ -385,6 +392,8 @@ def _locations(site, order, intent):
             or site.return_warehouse == site.quarantine_warehouse
             or configured == wip
             or not _usable(site, configured)
+            # Another order's WIP would hand this order's material to that order.
+            or _is_an_order_wip(configured)
         ):
             reject("location_mismatch")
         return wip, configured
@@ -605,7 +614,28 @@ def _recheck_order(order, intent, planned):
     required = _check_required_items(current, intent.required_items_version)
     if intent.command_type == TRANSFER_COMMAND_TYPE:
         _recheck_transfer_requirement(required, planned)
+    if intent.mode == EXPIRED_TO_QUARANTINE:
+        _recheck_quarantined_lots(planned)
     return current
+
+
+def _recheck_quarantined_lots(planned):
+    """Each moved lot is still expired, read with its row locked.
+
+    ERPNext checks no expiry on a plain transfer, so a lot whose expiry was moved later while this
+    command waited would otherwise reach quarantine. The locking read returns the committed expiry
+    and holds the row until commit, so a later change waits for this transaction.
+    """
+    for entry in planned:
+        current = frappe.db.get_value(
+            "Batch", entry.batch.name, ["name", "expiry_date"], as_dict=True, for_update=True
+        )
+        if (
+            current is None
+            or current.name != entry.batch.name
+            or not op._expired(current.expiry_date)
+        ):
+            reject("lot_not_expired")
 
 
 # ERPNext refusals ---------------------------------------------------------------------------
@@ -738,19 +768,39 @@ def consumption_settings_supported():
     )
 
 
-def bom_share(required_rows, total, order_qty, digits):
-    """Σ required × total ÷ the order quantity, rounded half up to ``digits`` (exact)."""
-    share = sum((Decimal(row.required_qty) for row in required_rows), Decimal(0))
-    share = share * total / Decimal(order_qty)
-    return share.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+def bom_share(required_rows, before, total, order_qty, digits):
+    """A component's share of one output (exact).
+
+    Σ required × (before + total) ÷ the order quantity, less Σ required × before ÷ the order
+    quantity, each rounded half up to ``digits``: ``before`` is the good and lost quantity the
+    order's submitted outputs already hold. Rounding each output's share on its own would drift
+    over partial outputs (in whole units a share of 0.5 rounds to 1 every time, 0.4 to 0); the
+    cumulative form makes an order's shares add up to the rounded share of its total.
+    """
+    required = sum((Decimal(row.required_qty) for row in required_rows), Decimal(0))
+    step = Decimal(1).scaleb(-digits)
+
+    def cumulative(quantity):
+        return (required * quantity / Decimal(order_qty)).quantize(step, rounding=ROUND_HALF_UP)
+
+    return cumulative(before + total) - cumulative(before)
+
+
+def produced_so_far(order):
+    """The good and lost quantity of the order's submitted Manufacture entries (exact)."""
+    return Decimal(order.produced_qty or "0") + Decimal(order.process_loss_qty or "0")
 
 
 class ExplicitRows:
     """The Manufacture entry's raw-material rows under ``explicit_rows`` (ADR-0012 M3).
 
     Measured components post exactly the consumption rows, from the WIP; every other included
-    component posts its BOM share of good plus loss, under both backflush bases. Checked from plain
-    reads before the lock, applied to the entry before insert, and checked again after submit.
+    component posts its BOM share of good plus loss (:func:`bom_share`, cumulative over the order's
+    outputs), under both backflush bases. Checked from plain reads before the lock; the shares are
+    computed again under the lock from the order's quantities as they then stand, applied to the
+    entry before insert, and checked again after submit: if another output changed the order's
+    quantities in between (an entry made directly in the ERP takes no companion lock), the command
+    answers retryable and nothing is recorded.
     """
 
     def __init__(self, order, intent, material):
@@ -777,21 +827,27 @@ class ExplicitRows:
         if any(entry.expired for entry in self.planned):
             reject("input_lot_expired")
         _check_stock(self.planned, order.wip_warehouse, "lot_short_in_wip")
-        self.shares = self._shares(components, measured)
+        self.components = components
+        self.measured = measured
+        self._plan_shares(produced_so_far(order))
+
+    def _plan_shares(self, before):
+        self.before = before
+        self.shares = self._shares(before)
         if not self.planned and not self.shares:
             reject("consumption_not_recorded")
 
-    def _shares(self, components, measured):
+    def _shares(self, before):
         precision = frappe.get_precision("Stock Entry Detail", "qty")
         limit = _quantity_limit()
         shares = []
-        for item_code in sorted(components):
-            if item_code in measured:
+        for item_code in sorted(self.components):
+            if item_code in self.measured:
                 continue
-            rows = components[item_code]
+            rows = self.components[item_code]
             uom = rows[0].stock_uom
             digits = 0 if op._whole_number_unit(uom) else precision
-            share = bom_share(rows, self.intent.total_quantity, self.order.qty, digits)
+            share = bom_share(rows, before, self.intent.total_quantity, self.order.qty, digits)
             if share >= limit:
                 reject("precision_exceeded")
             if share > 0:
@@ -815,7 +871,17 @@ class ExplicitRows:
         return rows
 
     def apply(self, entry):
-        """Replace ERPNext's raw-material rows; finished and secondary rows stay as built."""
+        """Replace ERPNext's raw-material rows; finished and secondary rows stay as built.
+
+        Called under the companion's lock: the command's READ COMMITTED reads now see every
+        output that committed while this one waited, so the shares are planned from them.
+        """
+        current = op._order(self.order.name)
+        if current is None:
+            reject("order_not_found")
+        before = produced_so_far(current)
+        if before != self.before:
+            self._plan_shares(before)
         for row in [row for row in entry.items if row.s_warehouse and not row.is_finished_item]:
             entry.remove(row)
         kept = list(entry.items)
@@ -849,6 +915,10 @@ class ExplicitRows:
             reject("consumption_settings_unsupported")
         _check_order_supported(current)
         _check_required_items(current, self.material.required_items_version)
+        # Under the order's row lock, with this entry submitted: the quantities the shares were
+        # planned from must be the order's own, less this output.
+        if produced_so_far(current) - self.intent.total_quantity != self.before:
+            raise CommandRetryable()
 
     def check_posted(self, entry_name):
         raw = Counter(row for row in posted_rows(entry_name) if not row[0] and row[2] is not None)

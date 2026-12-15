@@ -981,7 +981,8 @@ far below it (`tests/test_material_bounds.py`), and over HTTP with no receipt st
   state (`order_cancelled`, `order_stopped`; `order_closed`, except for the return, which in both
   modes needs Completed or Closed, else `order_not_completed`); `order_version`; `required_items_version`;
   orders the operation does not support (`unsupported_order`: skip transfer, no WIP, transfer
-  against Job Card, semi-finished goods tracking, subcontracting inward, reserved stock); the rows
+  against Job Card, semi-finished goods tracking, subcontracting inward, reserved stock, alternative
+  items allowed, since ERPNext would split a backflush over alternatives no row names); the rows
   against the order's included components; lot expiry; locations; quantities; then the posting
   rights, the lock, and the post.
 - **Rows.** Each row's item is an included required item (`component_not_required`) at most once
@@ -990,12 +991,15 @@ far below it (`tests/test_material_bounds.py`), and over HTTP with no receipt st
   (`lot_policy_mismatch`); the lot must be that item's batch with exactly that name
   (`lot_not_found`). A serial-tracked component is `unsupported_order`.
 - **Expiry.** A transfer, an order return and a consumption entry refuse an expired lot
-  (`lot_expired`); `expired_to_quarantine` takes only expired lots (`lot_not_expired`).
+  (`lot_expired`); `expired_to_quarantine` takes only expired lots (`lot_not_expired`), checked
+  again after ERPNext posts with each lot's row locked, since ERPNext checks no expiry on a plain
+  transfer.
 - **Locations.** A transfer's source must be a non-group, enabled warehouse of the site's subtree
   and company, and neither the order's WIP, the site's quarantine warehouse nor the WIP of any
   submitted order. A return's target must be the site's configured return warehouse
   (`order_return`) or quarantine warehouse (`expired_to_quarantine`), set per site on the site
-  record (Kevin's decision 2), different from each other and from the WIP. Anything else is
+  record (Kevin's decision 2), different from each other, from the WIP and from the WIP of any
+  submitted order (which would hand the material to that order). Anything else is
   `location_mismatch`; an unset warehouse refuses its mode.
 - **Quantities.** A transfer is bounded by ERPNext's own pending requirement (required plus the
   extra-transfer percentage, less transferred) under both backflush bases
@@ -1028,9 +1032,16 @@ far below it (`tests/test_material_bounds.py`), and over HTTP with no receipt st
   supported as above, every measured item an included component, each consumption row valid for
   its item (`component_not_measured`, `input_lot_policy_mismatch`, `input_lot_not_found`,
   `input_lot_expired`) and in the WIP (`lot_short_in_wip`), and every batch-tracked component
-  measured (`unmeasured_batch_component`). A BOM share rounds half up at the stored precision (to
-  whole units in a whole-number unit) and a share of 0 is left out; an output with no raw row at
-  all is `consumption_not_recorded`. `as_configured_in_erp` posts exactly as version 1.
+  measured (`unmeasured_batch_component`). An unmeasured component's share is cumulative: its BOM
+  share of the good and lost quantity the order holds after this output, less its BOM share of
+  what it held before, each rounded half up at the stored precision (to whole units in a
+  whole-number unit). An order's shares therefore add up to the BOM share of its total and never
+  drift over partial outputs (2/3 Kg a unit posts 0.667, 0.666, 0.667; a third of a whole unit
+  posts 0, 1, 0). A share of 0 is left out; an output with no raw row at all is
+  `consumption_not_recorded`. The shares are planned again under the lock from the order's
+  quantities as they then stand, and checked after submit under the order's row lock: if an entry
+  made directly in the ERP changed them in between, the command answers 503 `CommandRetryable`
+  with no receipt. `as_configured_in_erp` posts exactly as version 1.
 
 #### What ERPNext v16.61.0 showed (increment 2 evidence)
 
