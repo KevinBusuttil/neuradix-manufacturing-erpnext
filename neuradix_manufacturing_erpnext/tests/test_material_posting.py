@@ -139,19 +139,30 @@ class TestMaterialPosting(RealSiteTestCase):
     error = top.TestOutputPosting.error
 
     # Fixtures ---------------------------------------------------------------------------------
+    #
+    # Each fixture that writes first ends the test connection's transaction: its REPEATABLE READ
+    # snapshot may predate a request's commit, and with innodb_snapshot_isolation (MariaDB 11.6
+    # and later by default) updating a row changed since then fails with error 1020. Committing
+    # keeps a scenario's own pending writes (a warehouse it just ensured).
+
+    def fresh(self):
+        frappe.db.commit()
 
     def order(self, qty="10", item=fx.MATERIAL_FG_ITEM, **extra):
+        self.fresh()
         name = fx.make_work_order(fx.SITE_A1, qty=qty, item=item, **extra).name
         frappe.db.commit()
         return name
 
     def lot(self, qty="100", warehouse=STORES, item=fx.RM_LOT_ITEM, expiry_date=None):
         code = f"NXR-{uuid.uuid4().hex[:10].upper()}"
+        self.fresh()
         fx.receive_lot(fx.ALPHA, item, qty, code, warehouse=warehouse, expiry_date=expiry_date)
         frappe.db.commit()
         return code
 
     def expire(self, code):
+        self.fresh()
         frappe.db.set_value("Batch", code, "expiry_date", add_days(nowdate(), -1))
         frappe.db.commit()
 
@@ -1281,6 +1292,7 @@ class TestMaterialPosting(RealSiteTestCase):
     def own_wip(self):
         """A WIP warehouse of the site that no other scenario's stock reaches."""
         company, plant = fx.SITES[fx.SITE_A1]
+        self.fresh()
         name = fx.ensure_warehouse(
             company, f"{plant} WIP {uuid.uuid4().hex[:6].upper()}", company.warehouse(plant)
         )
