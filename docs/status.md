@@ -1,6 +1,8 @@
 # Current status and compatibility
 
-Updated: **15 December 2026** (Kevin selected ADR-0012 increment 2, the material operations on
+Updated: **15 December 2026** (ADR-0012 increment 2 built, below, not merged: the material
+operations and output payload version 2 on test configurations only, contract still
+`0.7.0-draft`. Earlier that day Kevin selected it, the material operations on
 test configurations only: 50 material rows and the 16 KiB canonical UTF-8 payload are enforced
 independently, the 4 KiB result bound kept, and an oversized payload is refused before any receipt
 or posting, never truncated or split; return and quarantine warehouses are configured per site,
@@ -43,10 +45,37 @@ or certified by this decision.
 | Shared ERP-neutral connector/read boundary | Implemented in Manufacturing (MF-02C, merged); no companion change |
 | Durable transactional command receipts | Implemented (EN-02, merged in PR #5): `Neuradix Command Receipt`, `Neuradix Integration Operator` role, `submit_command`, `command_outcome`, `fence_command`; only a synthetic test-only command type exists |
 | ERPNext stock/production posting | EN-03 in progress: increment 1 (contract `0.5.0-draft`) and increment 2 (contract `0.6.0-draft`: posting and the posted-output read, registered only on test configurations) merged; disabled elsewhere (`post_stock`/`post_production` false) |
-| Material inputs (ADR-0012) | Increment 1 merged (PR #15): contract `0.7.0-draft` with the Operator reads of an order's stock entries and of WIP stock, implemented; the material command types and output payload version 2 defined, not executable anywhere |
+| Material inputs (ADR-0012) | Increment 1 merged (PR #15): contract `0.7.0-draft` with the Operator reads of an order's stock entries and of WIP stock, implemented. Increment 2 built, not merged: the four material command types and output payload version 2, executable only where the site config sets `allow_tests` and `neuradix_enable_material_posting` (version 2 also the output flag); `post_stock`/`post_production` stay false |
 | Quality and maintenance synchronization | Planned EN-04 |
 | Supported production connector | Pending EN-05 and physical integration qualification |
 | Machinery control | Owned by Robotics Platform; never implemented here |
+
+## ADR-0012 increment 2: material operations on test configurations (15 December 2026; not merged)
+
+Record: [validation](validation/adr-0012-increment-2-2026-12-15.md); rules in the
+[API contract](api-contract.md) (operation rules and output version 2). Contract unchanged at
+`0.7.0-draft`: increment 1 defined the types, schemas and codes.
+
+- **Rights, measured first** on a disposable v16.61.0 site: a material posting needs exactly the
+  existing Poster role (Work Order and BOM read; Stock Entry and Serial and Batch Bundle create,
+  write and submit).
+- **Operations**: transfer for manufacture into the WIP with explicit rows and lots and no For
+  Quantity; the order return (Completed or Closed) to the site's return warehouse; expired lots to
+  the site's quarantine warehouse as a plain transfer; consumption-only entries; output version 2
+  with measured rows and BOM shares under both backflush bases, cumulative over the order and net
+  of what its outputs already posted. Version 1 and `as_configured_in_erp` post alike.
+- **Bounds** (Kevin's decision 1): 16,384 canonical UTF-8 payload bytes and 50 rows per list,
+  independently, refused before any receipt (417); the 4 KiB result bound kept.
+- **One lock** (`plan:` or `order:`) for material and output postings, the order re-read under
+  `FOR UPDATE` after ERPNext posts and the entry read back; any difference rolls the effect back.
+- **Two adversarial review rounds**: seven confirmed or plausible findings fixed, each with a test
+  that fails with its fix removed (11 mutations).
+- **Evidence**: `test_material_posting` 38 tests and `test_material_bounds` 7, all passing; fast
+  suite 89 OK; schema check clean; full real-site suite on the final code (`5b5cf07`): 208 tests,
+  OK.
+- **Remaining**: per-order entitlement in a shared WIP is Manufacturing's (increment 3); a
+  quarantine move does not reduce what the order may return; Kevin may relax the conservative
+  choices listed in the record.
 
 ## ADR-0012 increment 1: material contract 0.7.0-draft (14 December 2026; merged in PR #15)
 
