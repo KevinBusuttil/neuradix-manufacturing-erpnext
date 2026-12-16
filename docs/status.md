@@ -1,6 +1,6 @@
 # Current status and compatibility
 
-Updated: **15 December 2026** (at Kevin's request PR #17, ADR-0012 increment 2, below, merged at
+Updated: **16 December 2026** (on 15 December, at Kevin's request PR #17, ADR-0012 increment 2, below, merged at
 `1a17c1f`, with Manufacturing PR #46; post-merge CI run 49575040702 passed: package and
 frappe-site. Each merge commit holds its head's tree, and the automated Codex review of each head
 found nothing. Record PR #18 merged at `2351d5c`, post-merge CI run 49593408626 passed;
@@ -8,7 +8,8 @@ record PR #19 at `27c266b`, post-merge CI run 49626866103 passed;
 record PR #20 at `cbac7df`, post-merge CI run 49635673148 passed on a re-run (the first attempt stopped
 before any test when the runner's `packages.microsoft.com` package source returned 403);
 record PR #21 at `b361df1`, post-merge CI run 49645515622 passed;
-record PR #22 at `fde8b0d`, post-merge CI run 49658787310 passed. Increment 2 was built that day: the material operations and output payload
+record PR #22 at `fde8b0d`, post-merge CI run 49658787310 passed;
+record PR #23 at `c0aeddb` on 16 December, post-merge CI run 49731052786 passed. Increment 2 was built on 15 December: the material operations and output payload
 version 2 on test configurations only, contract still `0.7.0-draft`. Earlier that day Kevin selected it, the material operations on
 test configurations only: 50 material rows and the 16 KiB canonical UTF-8 payload are enforced
 independently, the 4 KiB result bound kept, and an oversized payload is refused before any receipt
