@@ -10,7 +10,7 @@ before any test when the runner's `packages.microsoft.com` package source return
 record PR #21 at `b361df1`, post-merge CI run 49645515622 passed;
 record PR #22 at `fde8b0d`, post-merge CI run 49658787310 passed;
 record PR #23 at `c0aeddb` on 16 December, post-merge CI run 49731052786 passed;
-record PR #24 at `71a50bc` the same day, post-merge CI run 49768644833 passed. Increment 2 was built on 15 December: the material operations and output payload
+record PR #24 at `71a50bc` the same day, post-merge CI run 49768644833 passed; record PR #25 at `81f0d60` the same day, post-merge CI run 49785602456 passed. Increment 2 was built on 15 December: the material operations and output payload
 version 2 on test configurations only, contract still `0.7.0-draft`. Earlier that day Kevin selected it, the material operations on
 test configurations only: 50 material rows and the 16 KiB canonical UTF-8 payload are enforced
 independently, the 4 KiB result bound kept, and an oversized payload is refused before any receipt
